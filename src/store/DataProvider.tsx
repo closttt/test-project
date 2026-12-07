@@ -24,7 +24,7 @@ import type {
   Routine,
 } from "@/types";
 import { ACCENTS } from "@/types";
-import { loadData, createDebouncedSaver, migrate } from "@/lib/storage";
+import { loadData, createDebouncedSaver, migrate, STORAGE_KEY } from "@/lib/storage";
 import {
   cloudSyncEnabled,
   fetchRemote,
@@ -241,10 +241,39 @@ export function DataProvider({
   // why flush() below is not optional.
   const saverRef = useRef(createDebouncedSaver());
 
+  /**
+   * State adopted from ANOTHER window of the same app (the desktop «Сегодня» widget next to the
+   * main window, or a second tab). That window already saved it locally and mirrors it to the
+   * cloud itself, so this window must neither write it back nor push it again.
+   */
+  const adoptedRef = useRef<AppData | null>(null);
+
   useEffect(() => {
-    if (sandbox) return;
+    if (sandbox || data === adoptedRef.current) return;
     saverRef.current.schedule(data);
   }, [data, sandbox]);
+
+  // Two windows each hold the whole state in memory: without this, an edit made in one would be
+  // erased by the next save of the other. localStorage fires `storage` only in the OTHER windows.
+  useEffect(() => {
+    if (sandbox) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      try {
+        const next = migrate(JSON.parse(e.newValue) as AppData);
+        saverRef.current.cancel();
+        // Our own unpushed edit (if any) is superseded by the newer state — don't let it block
+        // the refresh-on-focus pull forever.
+        dirty.current = false;
+        adoptedRef.current = next;
+        setData(next);
+      } catch {
+        /* a half-written or foreign value — keep ours */
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [sandbox]);
 
   // A debounced write still in flight when the tab is closed/hidden/backgrounded would silently
   // drop the user's last edit — flush immediately on every signal that the page might not get
@@ -326,6 +355,7 @@ export function DataProvider({
   // Mirror every change up, debounced well behind the local save so typing doesn't spam the API.
   useEffect(() => {
     if (sandbox || !cloudSyncEnabled() || !pulled.current) return;
+    if (data === adoptedRef.current) return;
     // A conflict is unresolved until the user picks a side — pushing would resolve it by force.
     if (sync.state === "conflict") return;
     dirty.current = true;

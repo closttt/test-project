@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Таск менеджер</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex; align-items: center; justify-content: center;
+      background: #0a0a0a; color: #e5e5e5;
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      -webkit-user-select: none; user-select: none;
+    }
+    .box { text-align: center; max-width: 360px; padding: 24px; }
+    h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; }
+    p { margin: 0 0 20px; color: #a3a3a3; }
+    button {
+      font: inherit; color: #fff; background: #3b82f6; border: 0; border-radius: 8px;
+      padding: 8px 18px; cursor: pointer;
+    }
+    button:hover { background: #2f6fe0; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Нет подключения</h1>
+    <p>Таск менеджеру нужен интернет: задачи и клиенты хранятся на сервере. Подключение вернётся — страница откроется сама.</p>
+    <button id="retry">Повторить</button>
+  </div>
+  <script>
+    const target = new URLSearchParams(location.search).get("url");
+    const go = () => { if (target) location.href = target; };
+    document.getElementById("retry").addEventListener("click", go);
+    window.addEventListener("online", go);
+  </script>
+</body>
+</html>

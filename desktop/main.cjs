@@ -1,0 +1,436 @@
+// «Таск менеджер» для macOS — оболочка Electron вокруг задеплоенной CRM.
+// Сервер (вход, Gmail, Notion, ИИ) остаётся на Vercel: приложение открывает тот же адрес,
+// поэтому данные и сессия — те же, что и в браузере, а каждый деплой сразу виден в приложении.
+//
+// Внутреннее имя бандла — латиницей («Task Manager»): с кириллицей в CFBundleName Electron 45
+// падает на старте (проверено 08.12.2026). Русское имя Finder/Dock берут из ru.lproj/InfoPlist.strings.
+//
+// Три поверхности:
+//  - основное окно — вся CRM;
+//  - панель «Сегодня» (/widget) — маленькое окно без рамки: задачи на день, приоритет справа,
+//    всё правится на месте; открывается из строки меню, из виджета и по ⌥⌘T;
+//  - нативный виджет macOS (native/TodayWidget.swift) — читает снимок задач, который сюда
+//    присылает веб-часть (preload → ipc "publish-today"), и открывает панель по клику.
+const { app, BrowserWindow, Menu, Tray, shell, nativeTheme, session, ipcMain, globalShortcut, nativeImage } = require("electron");
+const { execFile } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+
+const config = require("./config.json");
+const APP_URL = (process.env.CRM_URL || config.appUrl).replace(/\/$/, "");
+const APP_ORIGIN = new URL(APP_URL).origin;
+const APP_NAME = "Таск менеджер";
+const PROTOCOL = "taskmanager";
+
+app.setName(APP_NAME);
+// Папка данных — латиницей и постоянная: от неё зависят вход, localStorage и размеры окон.
+app.setPath("userData", path.join(app.getPath("appData"), "Task Manager"));
+// Сюда пишется снимок для виджета; виджету (песочница) открыт на чтение только этот каталог.
+const WIDGET_DIR = path.join(app.getPath("appData"), "Task Manager Widget");
+
+// Вход через Google идёт прямо в окне: без этих хостов OAuth улетел бы во внешний браузер,
+// и токен остался бы там, а не в приложении.
+const IN_APP_HOSTS = [/^accounts\.google\.com$/, /^accounts\.youtube\.com$/, /(^|\.)google\.[a-z.]+$/];
+
+const isAppUrl = (url) => {
+  try {
+    return new URL(url).origin === APP_ORIGIN;
+  } catch {
+    return false;
+  }
+};
+const isInAppUrl = (url) => {
+  try {
+    const u = new URL(url);
+    if (u.origin === APP_ORIGIN) return true;
+    return u.protocol === "https:" && IN_APP_HOSTS.some((re) => re.test(u.hostname));
+  } catch {
+    return false;
+  }
+};
+const openOutside = (url) => {
+  if (/^(https?|mailto|tel):/i.test(url)) shell.openExternal(url);
+};
+
+// ── Настройки и размеры окон между запусками ──
+const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
+let state = { main: { width: 1440, height: 900 }, panel: { width: 380, height: 560 }, panelOnTop: false, panelOpen: false };
+try {
+  state = { ...state, ...JSON.parse(fs.readFileSync(stateFile(), "utf8")) };
+} catch {}
+let saveTimer;
+function saveState() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.writeFileSync(stateFile(), JSON.stringify(state));
+    } catch {}
+  }, 300);
+}
+function trackBounds(win, key) {
+  const update = () => {
+    if (win.isDestroyed()) return;
+    state[key] = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+    saveState();
+  };
+  win.on("resize", update);
+  win.on("move", update);
+}
+
+let mainWindow = null;
+let panelWindow = null;
+let tray = null;
+let quitting = false;
+
+// ── Общее поведение окон с CRM ──
+function wireWebContents(win) {
+  const wc = win.webContents;
+  // Ссылки «в новой вкладке»: страницы CRM — в основное окно, превью файлов (blob:) — в своём
+  // окне, всё остальное — в браузере по умолчанию.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("blob:") || url.startsWith("data:")) return { action: "allow" };
+    if (isAppUrl(url)) showMain(url);
+    else openOutside(url);
+    return { action: "deny" };
+  });
+  wc.on("will-navigate", (e, url) => {
+    if (url.startsWith("file:")) return;
+    if (!isInAppUrl(url)) {
+      e.preventDefault();
+      openOutside(url);
+    }
+  });
+  // Нет сети — своя страница «нет подключения» вместо белого экрана.
+  wc.on("did-fail-load", (_e, code, _desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 /* ABORTED */ || !isAppUrl(url)) return;
+    win.loadFile(path.join(__dirname, "offline.html"), { query: { url } });
+  });
+}
+
+const webPreferences = {
+  contextIsolation: true,
+  sandbox: true,
+  nodeIntegration: false,
+  spellcheck: true,
+  preload: path.join(__dirname, "preload.cjs"),
+};
+
+function createMain({ show = true } = {}) {
+  const s = state.main;
+  const win = new BrowserWindow({
+    x: s.x,
+    y: s.y,
+    width: s.width,
+    height: s.height,
+    minWidth: 900,
+    minHeight: 600,
+    show: false,
+    title: APP_NAME,
+    backgroundColor: "#0a0a0a",
+    webPreferences,
+  });
+  if (s.maximized) win.maximize();
+  if (show) win.once("ready-to-show", () => win.show());
+  trackBounds(win, "main");
+  wireWebContents(win);
+  // Закрытие окна прячет его, а не убивает: CRM продолжает работать в фоне и обновлять виджет.
+  win.on("close", (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    win.hide();
+  });
+  win.on("closed", () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+  win.loadURL(APP_URL);
+  return win;
+}
+
+function showMain(url) {
+  if (!mainWindow) mainWindow = createMain({ show: false });
+  if (url && isAppUrl(url) && mainWindow.webContents.getURL() !== url) mainWindow.loadURL(url);
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createPanel() {
+  const s = state.panel;
+  const win = new BrowserWindow({
+    x: s.x,
+    y: s.y,
+    width: s.width,
+    height: s.height,
+    minWidth: 300,
+    minHeight: 320,
+    show: false,
+    frame: false,
+    title: "Сегодня",
+    backgroundColor: "#0a0a0a",
+    alwaysOnTop: state.panelOnTop,
+    fullscreenable: false,
+    webPreferences,
+  });
+  trackBounds(win, "panel");
+  wireWebContents(win);
+  win.on("close", (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    win.hide();
+  });
+  win.on("show", () => {
+    state.panelOpen = true;
+    saveState();
+    buildTrayMenu();
+  });
+  win.on("hide", () => {
+    state.panelOpen = false;
+    saveState();
+    buildTrayMenu();
+  });
+  win.on("closed", () => {
+    if (panelWindow === win) panelWindow = null;
+  });
+  // Esc прячет панель.
+  win.webContents.on("before-input-event", (e, input) => {
+    if (input.type === "keyDown" && input.key === "Escape" && !input.meta && !input.alt) {
+      win.hide();
+    }
+  });
+  return win;
+}
+
+/** Показать панель «Сегодня»; query — "?add=1" или "?task=<id>" из виджета. */
+function showPanel(query = "") {
+  if (!panelWindow) panelWindow = createPanel();
+  const url = `${APP_URL}/widget${query}`;
+  const current = panelWindow.webContents.getURL();
+  if (!current || query || !current.startsWith(`${APP_URL}/widget`)) panelWindow.loadURL(url);
+  panelWindow.show();
+  panelWindow.focus();
+}
+
+function togglePanel() {
+  if (panelWindow && panelWindow.isVisible() && panelWindow.isFocused()) panelWindow.hide();
+  else showPanel();
+}
+
+// ── Виджет macOS: снимок задач → файл → «перерисуй» ──
+let lastSnapshot = "";
+let reloadTimer = null;
+function reloadWidget() {
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(() => {
+    // Бинарь кладётся рядом с исполняемым файлом (scripts/after-pack.cjs); в `npm start` его нет.
+    const helper = path.join(path.dirname(process.execPath), "widget-reload");
+    if (fs.existsSync(helper)) execFile(helper, () => {});
+  }, 600);
+}
+
+function isSnapshot(s) {
+  return (
+    s && typeof s === "object" && s.version === 1 && typeof s.date === "string" && Array.isArray(s.tasks) &&
+    s.tasks.length <= 50 &&
+    s.tasks.every((t) => t && typeof t.id === "string" && typeof t.title === "string" && Number.isInteger(t.priority) && typeof t.done === "boolean")
+  );
+}
+
+ipcMain.on("publish-today", (e, snapshot) => {
+  const from = e.senderFrame?.url ?? "";
+  if (!isAppUrl(from) || !isSnapshot(snapshot)) return;
+  const { updatedAt, ...meaningful } = snapshot;
+  const key = JSON.stringify(meaningful);
+  if (key === lastSnapshot) return;
+  lastSnapshot = key;
+  try {
+    fs.mkdirSync(WIDGET_DIR, { recursive: true });
+    const file = path.join(WIDGET_DIR, "today.json");
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(snapshot));
+    fs.renameSync(`${file}.tmp`, file);
+    reloadWidget();
+  } catch {}
+});
+
+// ── Ссылки taskmanager:// из виджета ──
+function handleDeepLink(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return;
+  }
+  if (u.protocol !== `${PROTOCOL}:`) return;
+  const what = u.hostname;
+  if (what === "add") showPanel("?add=1");
+  else if (what === "task") showPanel(`?task=${encodeURIComponent(decodeURIComponent(u.pathname.replace(/^\//, "")))}`);
+  else if (what === "app") showMain();
+  else showPanel();
+}
+let pendingDeepLink = null;
+app.on("open-url", (e, url) => {
+  e.preventDefault();
+  if (app.isReady()) handleDeepLink(url);
+  else pendingDeepLink = url;
+});
+
+// ── Строка меню ──
+function trayIcon() {
+  const img = nativeImage.createFromPath(path.join(__dirname, "assets", "trayTemplate.png"));
+  img.setTemplateImage(true);
+  return img;
+}
+
+function setLoginItem(open) {
+  app.setLoginItemSettings({ openAtLogin: open, openAsHidden: true });
+}
+
+function buildTrayMenu() {
+  if (!tray) return;
+  const login = app.getLoginItemSettings().openAtLogin;
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: panelWindow?.isVisible() ? "Скрыть «Сегодня»" : "Показать «Сегодня»", accelerator: "Alt+Command+T", click: togglePanel },
+      { label: "Новая задача на сегодня", click: () => showPanel("?add=1") },
+      { label: `Открыть ${APP_NAME}`, click: () => showMain() },
+      { type: "separator" },
+      {
+        label: "«Сегодня» поверх всех окон",
+        type: "checkbox",
+        checked: state.panelOnTop,
+        click: (item) => {
+          state.panelOnTop = item.checked;
+          saveState();
+          panelWindow?.setAlwaysOnTop(item.checked);
+        },
+      },
+      { label: "Запускать при входе в систему", type: "checkbox", checked: login, click: (item) => setLoginItem(item.checked) },
+      { type: "separator" },
+      { label: `Завершить ${APP_NAME}`, role: "quit" },
+    ])
+  );
+}
+
+function buildMenu() {
+  const nav = (fn) => () => {
+    const wc = BrowserWindow.getFocusedWindow()?.webContents;
+    if (wc) fn(wc);
+  };
+  const template = [
+    {
+      label: APP_NAME,
+      submenu: [
+        { role: "about", label: "О программе" },
+        { type: "separator" },
+        { role: "services", label: "Службы" },
+        { type: "separator" },
+        { role: "hide", label: `Скрыть «${APP_NAME}»` },
+        { role: "hideOthers", label: "Скрыть остальные" },
+        { role: "unhide", label: "Показать все" },
+        { type: "separator" },
+        { role: "quit", label: "Завершить" },
+      ],
+    },
+    {
+      label: "Правка",
+      submenu: [
+        { role: "undo", label: "Отменить" },
+        { role: "redo", label: "Повторить" },
+        { type: "separator" },
+        { role: "cut", label: "Вырезать" },
+        { role: "copy", label: "Копировать" },
+        { role: "paste", label: "Вставить" },
+        { role: "pasteAndMatchStyle", label: "Вставить без форматирования" },
+        { role: "selectAll", label: "Выбрать все" },
+      ],
+    },
+    {
+      label: "Вид",
+      submenu: [
+        { label: "Обновить", accelerator: "CmdOrCtrl+R", click: nav((wc) => (isAppUrl(wc.getURL()) ? wc.reload() : wc.loadURL(new URL(wc.getURL()).searchParams.get("url") || APP_URL))) },
+        { label: "Назад", accelerator: "CmdOrCtrl+[", click: nav((wc) => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack()) },
+        { label: "Вперёд", accelerator: "CmdOrCtrl+]", click: nav((wc) => wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward()) },
+        { label: "Открыть в браузере", accelerator: "CmdOrCtrl+Shift+O", click: nav((wc) => openOutside(isAppUrl(wc.getURL()) ? wc.getURL() : APP_URL)) },
+        { type: "separator" },
+        { role: "resetZoom", label: "Реальный размер" },
+        { role: "zoomIn", label: "Увеличить" },
+        { role: "zoomOut", label: "Уменьшить" },
+        { type: "separator" },
+        { role: "togglefullscreen", label: "Полноэкранный режим" },
+        { role: "toggleDevTools", label: "Инструменты разработчика" },
+      ],
+    },
+    {
+      label: "Окно",
+      submenu: [
+        { label: "Сегодня", accelerator: "Alt+Command+T", click: togglePanel },
+        { label: APP_NAME, accelerator: "CmdOrCtrl+0", click: () => showMain() },
+        { type: "separator" },
+        { role: "minimize", label: "Свернуть" },
+        { role: "zoom", label: "Изменить масштаб" },
+        { role: "close", label: "Закрыть окно" },
+        { type: "separator" },
+        { role: "front", label: "Все окна — на передний план" },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// Одна копия приложения: второй запуск просто поднимает окно.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", (_e, argv) => {
+    const link = argv.find((a) => a.startsWith(`${PROTOCOL}://`));
+    if (link) handleDeepLink(link);
+    else showMain();
+  });
+
+  app.whenReady().then(() => {
+    nativeTheme.themeSource = "dark";
+    if (!app.isDefaultProtocolClient(PROTOCOL)) app.setAsDefaultProtocolClient(PROTOCOL);
+
+    // Без «Electron/…» в user agent: Google не пускает встроенные браузеры на свою форму входа.
+    // Заодно убираем токен «<имя приложения>/<версия>»: в нём кириллица, а заголовок должен быть ASCII.
+    const ua = session.defaultSession
+      .getUserAgent()
+      .replace(/\s?Electron\/\S+/, "")
+      .replace(/(\(KHTML, like Gecko\)) .*? (Chrome\/)/, "$1 $2");
+    session.defaultSession.setUserAgent(ua);
+    app.userAgentFallback = ua;
+
+    // Уведомления и буфер обмена — разрешить, остальное (камера, гео и т.п.) — нет.
+    session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
+      cb(["notifications", "clipboard-read", "clipboard-sanitized-write", "fullscreen"].includes(permission) && isAppUrl(wc.getURL()));
+    });
+
+    buildMenu();
+    tray = new Tray(trayIcon());
+    tray.setToolTip(APP_NAME);
+    buildTrayMenu();
+    globalShortcut.register("Alt+Command+T", togglePanel);
+
+    // При входе в систему — тихо: окно CRM живёт скрытым (обновляет виджет), на экране ничего.
+    const atLogin = app.getLoginItemSettings().wasOpenedAtLogin || process.argv.includes("--hidden");
+    mainWindow = createMain({ show: !atLogin && !pendingDeepLink });
+    if (pendingDeepLink) handleDeepLink(pendingDeepLink);
+    else if (state.panelOpen && !atLogin) showPanel();
+    pendingDeepLink = null;
+
+    // Скрытое окно не узнаёт о правках с телефона (CRM подтягивает облако при фокусе) —
+    // раз в 15 минут перезагружаем его, чтобы виджет не отставал.
+    setInterval(() => {
+      if (mainWindow && !mainWindow.isVisible() && isAppUrl(mainWindow.webContents.getURL())) mainWindow.webContents.reload();
+    }, 15 * 60 * 1000);
+  });
+
+  // Клик по иконке в доке открывает основное окно.
+  app.on("activate", () => showMain());
+  app.on("before-quit", () => {
+    quitting = true;
+  });
+  app.on("will-quit", () => globalShortcut.unregisterAll());
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+}

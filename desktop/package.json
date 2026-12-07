@@ -1,0 +1,88 @@
+{
+  "name": "task-manager-desktop",
+  "productName": "Таск менеджер",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Таск менеджер — CRM и задачи, приложение для macOS с виджетом «Сегодня»",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "icon": "node scripts/make-icon.mjs",
+    "widget": "node scripts/build-widget.mjs",
+    "dist": "npm run icon && npm run widget && electron-builder --mac dmg --arm64"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.closttt.taskmanager",
+    "productName": "Task Manager",
+    "artifactName": "Task-Manager-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "offline.html",
+      "config.json",
+      "assets/**"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null,
+      "darkModeSupport": true,
+      "extendInfo": {
+        "LSHasLocalizedDisplayName": true
+      }
+    },
+    "dmg": {
+      "title": "Таск менеджер",
+      "contents": [
+        {
+          "x": 140,
+          "y": 180
+        },
+        {
+          "x": 400,
+          "y": 180,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "extraResources": [
+      {
+        "from": "build/locales/InfoPlist.strings",
+        "to": "ru.lproj/InfoPlist.strings"
+      },
+      {
+        "from": "build/locales/InfoPlist.strings",
+        "to": "en.lproj/InfoPlist.strings"
+      }
+    ],
+    "afterPack": "scripts/after-pack.cjs",
+    "protocols": [
+      {
+        "name": "Таск менеджер",
+        "schemes": [
+          "taskmanager"
+        ]
+      }
+    ]
+  },
+  "allowScripts": {
+    "electron@45.6.1": true
+  }
+}

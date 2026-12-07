@@ -10,6 +10,7 @@ import { UIProvider } from "@/store/UIProvider";
 import { ToastProvider } from "@/store/ToastProvider";
 import { PomodoroProvider } from "@/store/PomodoroProvider";
 import { PomodoroBar } from "@/components/PomodoroBar";
+import { DesktopBridge } from "@/components/DesktopBridge";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import "./index.css";
@@ -30,7 +31,9 @@ createRoot(document.getElementById("root")!).render(
             <ToastProvider>
               <PomodoroProvider>
                 <App />
-                <PomodoroBar />
+                {/* The desktop panel «Сегодня» is a small window — no floating timer bar there. */}
+                {window.location.pathname !== "/widget" && <PomodoroBar />}
+                <DesktopBridge />
                 {Agentation && (
                   <Suspense fallback={null}>
                     <Agentation />

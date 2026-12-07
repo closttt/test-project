@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# генерируются npm run dist (make-icon, build-widget)
+build/icon.icns
+build/icon.png
+build/native/
+assets/

@@ -23,6 +23,8 @@ const Achievements = lazy(() => import("@/design-lab/screens/achievements/craft/
 const FocusPage = lazy(() => import("@/design-lab/screens/focus/craft/v1"));
 const Changelog = lazy(() => import("@/design-lab/screens/changelog/craft/v1"));
 const Archive = lazy(() => import("@/pages/Archive"));
+// Desktop app panel «Сегодня» (desktop/main.cjs) — bare, outside GlobalLayout: no dock, no engines.
+const TodayWidget = lazy(() => import("@/pages/TodayWidget"));
 
 function PageFallback() {
   return <div className="min-h-screen" style={{ background: "#060607" }} />;
@@ -32,6 +34,7 @@ export default function App() {
   return (
     <Suspense fallback={<PageFallback />}>
       <Routes>
+        <Route path="/widget" element={<TodayWidget />} />
         <Route element={<GlobalLayout />}>
           {/* Focus mode is full-screen (no sidebar, no dock) but keeps the global engines, so
               meeting alerts still ring while focusing. */}

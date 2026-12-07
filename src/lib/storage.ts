@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, DEFAULT_GAMIFICATION, DEFAULT_POMODORO } from "@/type
 import { defaultTemplates } from "@/lib/planner";
 import { starterRoutines } from "@/lib/routines";
 
-const STORAGE_KEY = "crm-taskmanager-data-v1";
+export const STORAGE_KEY = "crm-taskmanager-data-v1";
 
 /** Backfill fields added after a user's data was first persisted. */
 export function migrate(data: AppData): AppData {
@@ -142,6 +142,14 @@ export function createDebouncedSaver(delayMs = 400) {
     }, delayMs);
   }
 
+  /** Drop a scheduled write without making it — used when another window has just written newer
+   *  data (DataProvider adopts it), so this window's stale pending state must not land on top. */
+  function cancel() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    pending = null;
+  }
+
   function flush() {
     if (timer !== null) {
       clearTimeout(timer);
@@ -150,5 +158,5 @@ export function createDebouncedSaver(delayMs = 400) {
     writePending();
   }
 
-  return { schedule, flush };
+  return { schedule, flush, cancel };
 }
