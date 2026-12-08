@@ -25,6 +25,7 @@ import { localDayStr } from "@/lib/format";
 import { todayTasks } from "@/lib/todayTasks";
 import { cn } from "@/lib/utils";
 import { useData } from "@/store/DataProvider";
+import { useToast } from "@/store/ToastProvider";
 import { useUI } from "@/store/UIProvider";
 import { ACCENTS } from "@/types";
 
@@ -35,8 +36,8 @@ import { boxTasks, groupBoxes } from "./model";
  * Shell of the simplified CRM (/v2). Sidebar, top to bottom:
  *  - Сегодня (the whole app is «focus» now: today's tasks and meetings, nothing else),
  *    Задачи (today / week board), Входящие, Заметки, База знаний, Ученики;
- *  - КЛИЕНТЫ as groups holding their project boxes, ПРОЕКТЫ without a client — «+» creates,
- *    right-click a box → «Завершить» sends it to the archive;
+ *  - КЛИЕНТЫ as groups holding their project boxes, ПРОЕКТЫ without a client — «+» creates;
+ *    right-click a box, a client or a heading → SidebarMenu (new / rename / move / finish / delete);
  *  - Архив, Настройки, the classic interface.
  * Runs the headless engines the classic layout runs (reminders, calendar / meeting sync) —
  * but not the XP one: gamification is gone here.
@@ -122,8 +123,15 @@ export function V2Layout() {
   const [freshClients, setFreshClients] = useState<string[]>([]);
   const emptyGroups = clients.filter((c) => freshClients.includes(c.id) && !groups.some((g) => g.client.id === c.id));
 
-  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
-  const [creating, setCreating] = useState<null | { kind: "client" } | { kind: "project"; clientId?: string }>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; target: MenuTarget } | null>(null);
+  const [creating, setCreating] = useState<Creating>(null);
+  const openMenu = (target: MenuTarget) => (e: React.MouseEvent) => {
+    // A text field keeps the system menu (paste, spelling).
+    if ((e.target as HTMLElement).closest("input, textarea")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, target });
+  };
 
   const createProject = (name: string, clientId?: string) => {
     const id = addProject({ name, clientId, status: "active" });
@@ -154,10 +162,7 @@ export function V2Layout() {
       label={p.name}
       count={openIn(p.id)}
       nested={nested}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        setMenu({ x: e.clientX, y: e.clientY, id: p.id });
-      }}
+      onContextMenu={openMenu({ kind: "project", id: p.id })}
     />
   );
 
@@ -195,9 +200,9 @@ export function V2Layout() {
           {!query && <kbd className="text-[11px] text-white/30">⌘K</kbd>}
         </label>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1" onContextMenu={openMenu({ kind: "heading", of: "projects" })}>
           <div>
-            <Heading onAdd={() => setCreating({ kind: "client" })} addLabel="Новый клиент">
+            <Heading onAdd={() => setCreating({ kind: "client" })} addLabel="Новый клиент" onContextMenu={openMenu({ kind: "heading", of: "clients" })}>
               Клиенты
             </Heading>
             {creating?.kind === "client" && (
@@ -205,7 +210,13 @@ export function V2Layout() {
             )}
             <div className="space-y-0.5">
               {groups.map((g) => (
-                <Group key={g.client.id} name={g.client.name} onAdd={() => setCreating({ kind: "project", clientId: g.client.id })}>
+                <Group
+                  key={g.client.id}
+                  name={g.client.name}
+                  onAdd={() => setCreating({ kind: "project", clientId: g.client.id })}
+                  onContextMenu={openMenu({ kind: "client", id: g.client.id })}
+                  creating={creating?.kind === "project" && creating.clientId === g.client.id}
+                >
                   {creating?.kind === "project" && creating.clientId === g.client.id && (
                     <InlineCreate nested placeholder="Название проекта" onDone={(name) => (name && createProject(name, g.client.id), setCreating(null))} />
                   )}
@@ -213,7 +224,13 @@ export function V2Layout() {
                 </Group>
               ))}
               {!q && emptyGroups.map((c) => (
-                <Group key={c.id} name={c.name} onAdd={() => setCreating({ kind: "project", clientId: c.id })}>
+                <Group
+                  key={c.id}
+                  name={c.name}
+                  onAdd={() => setCreating({ kind: "project", clientId: c.id })}
+                  onContextMenu={openMenu({ kind: "client", id: c.id })}
+                  creating={creating?.kind === "project" && creating.clientId === c.id}
+                >
                   {creating?.kind === "project" && creating.clientId === c.id && (
                     <InlineCreate nested placeholder="Название проекта" onDone={(name) => (name && createProject(name, c.id), setCreating(null))} />
                   )}
@@ -222,7 +239,7 @@ export function V2Layout() {
             </div>
           </div>
           <div>
-            <Heading onAdd={() => setCreating({ kind: "project" })} addLabel="Новый проект">
+            <Heading onAdd={() => setCreating({ kind: "project" })} addLabel="Новый проект" onContextMenu={openMenu({ kind: "heading", of: "projects" })}>
               Проекты
             </Heading>
             {creating?.kind === "project" && !creating.clientId && (
@@ -256,7 +273,7 @@ export function V2Layout() {
         <Outlet />
       </main>
 
-      {menu && <BoxMenu {...menu} onClose={() => setMenu(null)} />}
+      {menu && <SidebarMenu key={`${menu.x}:${menu.y}`} {...menu} onCreate={setCreating} onClose={() => setMenu(null)} />}
       <QuickAddDialog key={boxMatch?.params.id ?? "none"} defaultProjectId={boxMatch?.params.id} />
 
       <ReminderEngine />
@@ -267,9 +284,23 @@ export function V2Layout() {
 }
 
 
-function Heading({ children, onAdd, addLabel }: { children: ReactNode; onAdd?: () => void; addLabel?: string }) {
+type Creating = null | { kind: "client" } | { kind: "project"; clientId?: string };
+/** What was right-clicked in the sidebar. */
+type MenuTarget = { kind: "project"; id: string } | { kind: "client"; id: string } | { kind: "heading"; of: "clients" | "projects" };
+
+function Heading({
+  children,
+  onAdd,
+  addLabel,
+  onContextMenu,
+}: {
+  children: ReactNode;
+  onAdd?: () => void;
+  addLabel?: string;
+  onContextMenu?: (e: React.MouseEvent) => void;
+}) {
   return (
-    <div className="group/h flex items-center px-3 pb-2">
+    <div className="group/h flex items-center px-3 pb-2" onContextMenu={onContextMenu}>
       <span className="flex-1 text-[11px] font-medium uppercase tracking-[0.12em] text-white/40">{children}</span>
       {onAdd && (
         <button type="button" onClick={onAdd} aria-label={addLabel} title={addLabel} className="text-white/35 hover:text-white/85">
@@ -318,11 +349,27 @@ function Item({
 }
 
 /** A client: folds its boxes away; «+» on hover adds a project to it. */
-function Group({ name, onAdd, children }: { name: string; onAdd: () => void; children: ReactNode }) {
+function Group({
+  name,
+  onAdd,
+  onContextMenu,
+  creating,
+  children,
+}: {
+  name: string;
+  onAdd: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
+  /** A new project is being typed into this client — unfold it so the field is visible. */
+  creating?: boolean;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (creating) setOpen(true);
+  }, [creating]);
   return (
     <div>
-      <div className="group/g flex items-center rounded-lg pr-3 hover:bg-white/[0.04]">
+      <div className="group/g flex items-center rounded-lg pr-3 hover:bg-white/[0.04]" onContextMenu={onContextMenu}>
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -350,18 +397,37 @@ function Group({ name, onAdd, children }: { name: string; onAdd: () => void; chi
   );
 }
 
-function InlineCreate({ placeholder, nested, onDone }: { placeholder: string; nested?: boolean; onDone: (value: string) => void }) {
-  const [value, setValue] = useState("");
+function InlineCreate({
+  placeholder,
+  nested,
+  initial = "",
+  onDone,
+}: {
+  placeholder: string;
+  nested?: boolean;
+  initial?: string;
+  onDone: (value: string) => void;
+}) {
+  const [value, setValue] = useState(initial);
+  // Once only: Enter creates, and the field then leaves the tree (a client's first project moves
+  // its group to another list) — the blur that follows created the same project a second time.
+  const done = useRef(false);
+  const finish = (v: string) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(v);
+  };
   return (
     <input
       autoFocus
       value={value}
       onChange={(e) => setValue(e.target.value)}
+      onFocus={(e) => e.currentTarget.select()}
       onKeyDown={(e) => {
-        if (e.key === "Enter") onDone(value.trim());
-        if (e.key === "Escape") onDone("");
+        if (e.key === "Enter") finish(value.trim());
+        if (e.key === "Escape") finish("");
       }}
-      onBlur={() => onDone(value.trim())}
+      onBlur={() => finish(value.trim())}
       placeholder={placeholder}
       className={cn(
         "mb-1 block w-full rounded-lg bg-white/[0.06] px-3 py-[7px] text-[14px] text-white outline-none placeholder:text-white/35",
@@ -371,12 +437,55 @@ function InlineCreate({ placeholder, nested, onDone }: { placeholder: string; ne
   );
 }
 
-/** Right-click on a box: rename it, or finish it (→ archive). */
-function BoxMenu({ x, y, id, onClose }: { x: number; y: number; id: string; onClose: () => void }) {
-  const { projects, archiveProject, updateProject } = useData();
+const plural = (n: number, one: string, few: string, many: string) => {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+};
+
+/**
+ * Right-click menu of the sidebar.
+ *  - project: new project next to it, rename, move to another client, finish (→ archive), delete;
+ *  - client: new project of the client, rename, delete (its projects stay, without a client);
+ *  - «Клиенты» / «Проекты» heading: new client / new project.
+ * Delete asks once inside the menu, then a toast offers «Вернуть» — undo puts the links back too.
+ */
+function SidebarMenu({
+  x,
+  y,
+  target,
+  onCreate,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  target: MenuTarget;
+  onCreate: (c: Creating) => void;
+  onClose: () => void;
+}) {
+  const {
+    tasks,
+    notes,
+    meetings,
+    clients,
+    projects,
+    archiveProject,
+    updateProject,
+    deleteProject,
+    restoreProject,
+    updateTask,
+    updateNote,
+    updateClient,
+    deleteClient,
+    restoreClient,
+    updateMeeting,
+  } = useData();
+  const { toast } = useToast();
   const navigate = useNavigate();
-  const project = projects.find((p) => p.id === id);
-  const [renaming, setRenaming] = useState(false);
+  const location = useLocation();
+  const [view, setView] = useState<"main" | "rename" | "move" | "confirm">("main");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (e: MouseEvent) => {
@@ -390,40 +499,200 @@ function BoxMenu({ x, y, id, onClose }: { x: number; y: number; id: string; onCl
       window.removeEventListener("keydown", esc);
     };
   }, [onClose]);
-  if (!project) return null;
-  const item = "block w-full rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-white/[0.07]";
-  return (
-    <div
-      ref={ref}
-      style={{ left: Math.min(x, window.innerWidth - 220), top: Math.min(y, window.innerHeight - 120) }}
-      className="fixed z-50 w-52 rounded-xl border border-white/[0.08] bg-[#1c1c1f] p-1 text-white/85"
-    >
-      {renaming ? (
-        <InlineCreate
-          placeholder={project.name}
-          onDone={(name) => {
-            if (name) updateProject(id, { name });
-            onClose();
-          }}
-        />
-      ) : (
-        <>
-          <button type="button" className={item} onClick={() => setRenaming(true)}>
-            Переименовать
+
+  // Keep the menu on screen once it has its real size.
+  const [pos, setPos] = useState({ left: x, top: y });
+  useEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({ left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) });
+  }, [x, y, view]);
+
+  const project = target.kind === "project" ? projects.find((p) => p.id === target.id) : undefined;
+  const client = target.kind === "client" ? clients.find((c) => c.id === target.id) : undefined;
+  if (target.kind === "project" && !project) return null;
+  if (target.kind === "client" && !client) return null;
+
+  const item = "flex w-full items-center rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-white/[0.07]";
+  const danger = `${item} text-risk hover:bg-risk/10`;
+  const sep = <div className="mx-2 my-1 border-t border-white/[0.06]" />;
+  const create = (c: Creating) => {
+    onCreate(c);
+    onClose();
+  };
+
+  const removeProject = () => {
+    if (!project) return;
+    const id = project.id;
+    const taskLinks = tasks.filter((t) => t.projectId === id).map((t) => ({ id: t.id, section: t.section }));
+    const noteIds = notes.filter((n) => n.linkedProjectId === id).map((n) => n.id);
+    deleteProject(id);
+    onClose();
+    if (location.pathname === `/v2/box/${id}`) navigate("/v2/inbox");
+    toast(`Проект «${project.name}» удалён`, {
+      actionLabel: "Вернуть",
+      onAction: () => {
+        restoreProject(project);
+        taskLinks.forEach((t) => updateTask(t.id, { projectId: id, section: t.section }));
+        noteIds.forEach((n) => updateNote(n, { linkedProjectId: id }));
+      },
+    });
+  };
+
+  const removeClient = () => {
+    if (!client) return;
+    const id = client.id;
+    const projectIds = projects.filter((p) => p.clientId === id).map((p) => p.id);
+    const meetingIds = meetings.filter((m) => m.clientId === id).map((m) => m.id);
+    deleteClient(id);
+    onClose();
+    toast(`Клиент «${client.name}» удалён`, {
+      actionLabel: "Вернуть",
+      onAction: () => {
+        restoreClient(client);
+        projectIds.forEach((p) => updateProject(p, { clientId: id }));
+        meetingIds.forEach((m) => updateMeeting(m, { clientId: id }));
+      },
+    });
+  };
+
+  let body: ReactNode;
+  if (view === "rename") {
+    const current = project?.name ?? client?.name ?? "";
+    body = (
+      <InlineCreate
+        placeholder={current}
+        initial={current}
+        onDone={(name) => {
+          if (name && name !== current) {
+            if (project) updateProject(project.id, { name });
+            if (client) updateClient(client.id, { name });
+          }
+          onClose();
+        }}
+      />
+    );
+  } else if (view === "move" && project) {
+    const others = [...clients].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+    body = (
+      <>
+        <div className="px-3 pb-1 pt-1.5 text-[11px] uppercase tracking-[0.12em] text-white/35">Перенести к клиенту</div>
+        <div className="max-h-64 overflow-y-auto">
+          {project.clientId && (
+            <button type="button" className={item} onClick={() => (updateProject(project.id, { clientId: undefined }), onClose())}>
+              Без клиента
+            </button>
+          )}
+          {others
+            .filter((c) => c.id !== project.clientId)
+            .map((c) => (
+              <button key={c.id} type="button" className={item} onClick={() => (updateProject(project.id, { clientId: c.id }), onClose())}>
+                <Folder className="mr-2 h-3.5 w-3.5 shrink-0 opacity-60" />
+                <span className="truncate">{c.name}</span>
+              </button>
+            ))}
+        </div>
+      </>
+    );
+  } else if (view === "confirm") {
+    const open = project ? tasks.filter((t) => t.projectId === project.id && !t.archivedAt && !t.done).length : 0;
+    const boxes = client ? projects.filter((p) => p.clientId === client.id && !p.archivedAt).length : 0;
+    const note = project
+      ? open
+        ? `${open} ${plural(open, "открытая задача перейдёт", "открытые задачи перейдут", "открытых задач перейдут")} во «Входящие».`
+        : "Задач в проекте нет."
+      : boxes
+        ? `${boxes} ${plural(boxes, "проект останется", "проекта останутся", "проектов останутся")} — без клиента.`
+        : "Проектов у клиента нет.";
+    body = (
+      <div className="px-3 py-2">
+        <p className="text-[13px] text-white/90">Удалить «{project?.name ?? client?.name}»?</p>
+        <p className="mt-1 text-[12px] leading-snug text-white/45">{note}</p>
+        <div className="mt-3 flex justify-end gap-1.5">
+          <button type="button" className="rounded-md px-2.5 py-1 text-[12px] text-white/60 hover:bg-white/[0.07]" onClick={onClose}>
+            Отмена
           </button>
           <button
             type="button"
-            className={item}
-            onClick={() => {
-              archiveProject(id);
-              onClose();
-              if (location.pathname === `/v2/box/${id}`) navigate("/v2");
-            }}
+            autoFocus
+            className="rounded-md bg-risk/15 px-2.5 py-1 text-[12px] text-risk hover:bg-risk/25"
+            onClick={project ? removeProject : removeClient}
           >
-            Завершить
+            Удалить
           </button>
-        </>
-      )}
+        </div>
+      </div>
+    );
+  } else if (project) {
+    body = (
+      <>
+        <button type="button" className={item} onClick={() => create({ kind: "project", clientId: project.clientId })}>
+          Новый проект
+        </button>
+        {sep}
+        <button type="button" className={item} onClick={() => setView("rename")}>
+          Переименовать
+        </button>
+        {(clients.length > 0 || project.clientId) && (
+          <button type="button" className={item} onClick={() => setView("move")}>
+            Перенести к клиенту…
+          </button>
+        )}
+        <button
+          type="button"
+          className={item}
+          onClick={() => {
+            archiveProject(project.id);
+            onClose();
+            if (location.pathname === `/v2/box/${project.id}`) navigate("/v2");
+          }}
+        >
+          Завершить
+        </button>
+        {sep}
+        <button type="button" className={danger} onClick={() => setView("confirm")}>
+          Удалить
+        </button>
+      </>
+    );
+  } else if (client) {
+    body = (
+      <>
+        <button type="button" className={item} onClick={() => create({ kind: "project", clientId: client.id })}>
+          Новый проект
+        </button>
+        {sep}
+        <button type="button" className={item} onClick={() => setView("rename")}>
+          Переименовать
+        </button>
+        {sep}
+        <button type="button" className={danger} onClick={() => setView("confirm")}>
+          Удалить клиента
+        </button>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <button type="button" className={item} onClick={() => create({ kind: "client" })}>
+          Новый клиент
+        </button>
+        <button type="button" className={item} onClick={() => create({ kind: "project" })}>
+          Новый проект
+        </button>
+      </>
+    );
+  }
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      onContextMenu={(e) => e.preventDefault()}
+      style={pos}
+      className="fixed z-50 w-56 rounded-xl border border-white/[0.08] bg-[#1c1c1f] p-1 text-white/85 shadow-xl"
+    >
+      {body}
     </div>
   );
 }
