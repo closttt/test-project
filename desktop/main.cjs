@@ -214,6 +214,18 @@ function showPanel(query = "") {
   panelWindow.focus();
 }
 
+/** The start URL with ?add=1 — the v2 app opens quick add on it. */
+function withAdd(url) {
+  const u = new URL(url);
+  u.searchParams.set("add", "1");
+  return u.toString();
+}
+
+/** ⌥⌘T and the menu items that used to toggle the panel now bring up the app. */
+function showToday() {
+  showMain(APP_URL);
+}
+
 function togglePanel() {
   if (panelWindow && panelWindow.isVisible() && panelWindow.isFocused()) panelWindow.hide();
   else showPanel();
@@ -325,11 +337,11 @@ function handleDeepLink(url) {
     return;
   }
   if (u.protocol !== `${PROTOCOL}:`) return;
+  // Owner, 08.12.2026: the widget never opens the small «Сегодня» panel — it brings up the app
+  // itself on its start screen («Сегодня»); «+» opens quick add there.
   const what = u.hostname;
-  if (what === "add") showPanel("?add=1");
-  else if (what === "task") showPanel(`?task=${encodeURIComponent(decodeURIComponent(u.pathname.replace(/^\//, "")))}`);
-  else if (what === "app") showMain();
-  else showPanel();
+  if (what === "add") showMain(withAdd(APP_URL));
+  else showMain(APP_URL);
 }
 let pendingDeepLink = null;
 app.on("open-url", (e, url) => {
@@ -354,20 +366,10 @@ function buildTrayMenu() {
   const login = app.getLoginItemSettings().openAtLogin;
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: panelWindow?.isVisible() ? "Скрыть «Сегодня»" : "Показать «Сегодня»", accelerator: "Alt+Command+T", click: togglePanel },
-      { label: "Новая задача на сегодня", click: () => showPanel("?add=1") },
+      { label: "Сегодня", accelerator: "Alt+Command+T", click: showToday },
+      { label: "Новая задача", click: () => showMain(withAdd(APP_URL)) },
       { label: `Открыть ${APP_NAME}`, click: () => showMain() },
       { type: "separator" },
-      {
-        label: "«Сегодня» поверх всех окон",
-        type: "checkbox",
-        checked: state.panelOnTop,
-        click: (item) => {
-          state.panelOnTop = item.checked;
-          saveState();
-          panelWindow?.setAlwaysOnTop(item.checked);
-        },
-      },
       { label: "Запускать при входе в систему", type: "checkbox", checked: login, click: (item) => setLoginItem(item.checked) },
       { type: "separator" },
       { label: `Завершить ${APP_NAME}`, role: "quit" },
@@ -427,7 +429,7 @@ function buildMenu() {
     {
       label: "Окно",
       submenu: [
-        { label: "Сегодня", accelerator: "Alt+Command+T", click: togglePanel },
+        { label: "Сегодня", accelerator: "Alt+Command+T", click: showToday },
         { label: APP_NAME, accelerator: "CmdOrCtrl+0", click: () => showMain() },
         { type: "separator" },
         { role: "minimize", label: "Свернуть" },
@@ -473,14 +475,14 @@ if (!app.requestSingleInstanceLock()) {
     tray = new Tray(trayIcon());
     tray.setToolTip(APP_NAME);
     buildTrayMenu();
-    globalShortcut.register("Alt+Command+T", togglePanel);
+    globalShortcut.register("Alt+Command+T", showToday);
     watchWidgetActions();
 
     // При входе в систему — тихо: окно CRM живёт скрытым (обновляет виджет), на экране ничего.
     const atLogin = app.getLoginItemSettings().wasOpenedAtLogin || process.argv.includes("--hidden");
     mainWindow = createMain({ show: !atLogin && !pendingDeepLink });
     if (pendingDeepLink) handleDeepLink(pendingDeepLink);
-    else if (state.panelOpen && !atLogin) showPanel();
+    state.panelOpen = false;
     pendingDeepLink = null;
 
     // Скрытое окно не узнаёт о правках с телефона (CRM подтягивает облако при фокусе) —

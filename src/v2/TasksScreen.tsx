@@ -10,7 +10,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { AlertCircle, CheckCheck, ChevronLeft, ChevronRight, Plus, Sun } from "lucide-react";
+import { AlertCircle, Box, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Plus, Sun } from "lucide-react";
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { localDayStr } from "@/lib/format";
@@ -19,10 +19,10 @@ import { todayTasks } from "@/lib/todayTasks";
 import { BACKLOG_KEY, onDay, weekDays, weekRangeLabel, type WeekDay } from "@/lib/weekBoard";
 import { cn } from "@/lib/utils";
 import { useData } from "@/store/DataProvider";
-import type { Task } from "@/types";
+import type { Priority, Task } from "@/types";
 
 import { Composer } from "./Composer";
-import { byPriority, plural } from "./model";
+import { byPriority, liveProjects, plural } from "./model";
 import { Progress, Section } from "./Section";
 import { Screen } from "./Screen";
 import { TaskItem } from "./TaskItem";
@@ -164,8 +164,10 @@ function WeekBoard({ days }: { days: WeekDay[] }) {
     const task = e.active.data.current?.task as Task | undefined;
     const target = e.over?.id as string | undefined;
     if (!task || !target) return;
-    if (target === BACKLOG_KEY) {
-      if (task.dueDate) updateTask(task.id, { dueDate: undefined, startDate: undefined });
+    if (target.startsWith(BACKLOG_KEY)) {
+      // Into the backlog: no date, plus the group's priority / project.
+      const patch = (e.over?.data.current?.patch as Partial<Task> | undefined) ?? {};
+      updateTask(task.id, { dueDate: undefined, startDate: undefined, ...patch });
     } else if (task.dueDate !== target || task.startDate) {
       updateTask(task.id, { dueDate: target, startDate: undefined });
     }
@@ -189,15 +191,14 @@ function WeekBoard({ days }: { days: WeekDay[] }) {
 
   return (
     <DndContext sensors={sensors} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => setDragging(null)}>
-      <div className="flex h-full min-h-[24rem] gap-2 overflow-x-auto pb-2">
-        <Column id={BACKLOG_KEY} title="Бэклог" sub={backlog.length ? plural(backlog.length, "задача", "задачи", "задач") : "без даты"} wide>
-          {backlog.map((t) => (
-            <Card key={t.id} task={t} dragId={t.id} />
-          ))}
-        </Column>
-        {workdays.map((d) => dayColumn(d))}
-        {/* Saturday and Sunday are extra: one narrow column, each day its own drop zone. */}
-        <div className="flex w-40 shrink-0 flex-col gap-2">{weekend.map((d) => dayColumn(d, true))}</div>
+      <div className="space-y-3 pb-6">
+        <div className="flex gap-2">
+          {workdays.map((d) => dayColumn(d))}
+          {/* Saturday and Sunday are extra: one narrow column, each day its own drop zone. */}
+          <div className="flex w-40 shrink-0 flex-col gap-2">{weekend.map((d) => dayColumn(d, true))}</div>
+        </div>
+        {/* Under the week, as in the classic board: tasks without a date. */}
+        <Backlog items={backlog} />
       </div>
       <DragOverlay dropAnimation={null}>{dragging && <CardBody task={dragging} lifted />}</DragOverlay>
     </DndContext>
@@ -210,7 +211,6 @@ function Column({
   sub,
   today,
   past,
-  wide,
   compact,
   children,
 }: {
@@ -219,27 +219,17 @@ function Column({
   sub: string;
   today?: boolean;
   past?: boolean;
-  wide?: boolean;
   /** Weekend half-column: shares the height with the other weekend day. */
   compact?: boolean;
   children: ReactNode;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
-  const { addTask } = useData();
-  const [draft, setDraft] = useState("");
-  const add = () => {
-    const title = draft.trim();
-    if (!title) return;
-    addTask({ title, done: false, dueDate: id === BACKLOG_KEY ? undefined : id });
-    setDraft("");
-  };
   return (
     <div
       ref={setNodeRef}
       className={cn(
-        "flex min-w-0 shrink-0 flex-col rounded-2xl px-1.5 pb-2 pt-3 transition-colors",
-        // The week fits the window: the backlog keeps its width, the days share the rest.
-        wide ? "w-52" : compact ? "min-h-0 flex-1" : "min-w-[8rem] flex-1",
+        "flex min-w-0 flex-col rounded-2xl px-1.5 pb-2 pt-3 transition-colors",
+        compact ? "flex-1" : "min-h-[20rem] min-w-[8rem] flex-1",
         isOver ? "bg-white/[0.07]" : "bg-white/[0.025]",
         past && "opacity-60"
       )}
@@ -251,17 +241,150 @@ function Column({
         </div>
         <div className="text-[12px] text-white/40">{sub}</div>
       </div>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden">{children}</div>
-      <div className="mt-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-white/35 focus-within:bg-white/[0.05]">
-        <Plus className="h-3.5 w-3.5 shrink-0" />
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && add()}
-          placeholder="Задача"
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-white/85 outline-none placeholder:text-white/35"
-        />
+      <div className="flex-1 space-y-2">{children}</div>
+      <AddLine placeholder="Задача" fields={{ dueDate: id }} />
+    </div>
+  );
+}
+
+/** «+ Задача» at the bottom of a column or a backlog group. */
+function AddLine({ placeholder, fields }: { placeholder: string; fields: Partial<Task> }) {
+  const { addTask } = useData();
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const title = draft.trim();
+    if (!title) return;
+    addTask({ title, done: false, ...fields } as Parameters<typeof addTask>[0]);
+    setDraft("");
+  };
+  return (
+    <div className="mt-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-white/35 focus-within:bg-white/[0.05]">
+      <Plus className="h-3.5 w-3.5 shrink-0" />
+      <input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && add()}
+        placeholder={placeholder}
+        className="min-w-0 flex-1 bg-transparent text-[13px] text-white/85 outline-none placeholder:text-white/35"
+      />
+    </div>
+  );
+}
+
+// ── Бэклог ──
+
+type BacklogBy = "prio" | "project";
+const BACKLOG_UI_KEY = "crm-v2-backlog-ui";
+const BACKLOG_CAP = 8;
+const PRIO: { p: Priority; label: string; dot: string }[] = [
+  { p: 1, label: "Высокий", dot: "bg-risk" },
+  { p: 2, label: "Средний", dot: "bg-amber-400" },
+  { p: 3, label: "Низкий", dot: "bg-brand" },
+  { p: 0, label: "Без приоритета", dot: "bg-white/30" },
+];
+
+function loadBacklogUi(): { collapsed: boolean; by: BacklogBy } {
+  try {
+    const v = JSON.parse(localStorage.getItem(BACKLOG_UI_KEY) ?? "{}");
+    return { collapsed: !!v.collapsed, by: v.by === "project" ? "project" : "prio" };
+  } catch {
+    return { collapsed: false, by: "prio" };
+  }
+}
+
+/**
+ * «Бэклог» — tasks without a date, under the week (as in the classic board). Grouped by priority or
+ * by project; every group is its own drop target: a card dropped there loses its date and takes
+ * the group's priority / project. Folds away; the fold and the grouping are remembered.
+ */
+function Backlog({ items }: { items: Task[] }) {
+  const { projects } = useData();
+  const [ui, setUi] = useState(loadBacklogUi);
+  const change = (p: Partial<typeof ui>) => {
+    const next = { ...ui, ...p };
+    setUi(next);
+    try {
+      localStorage.setItem(BACKLOG_UI_KEY, JSON.stringify(next));
+    } catch {
+      /* per-device convenience */
+    }
+  };
+  const { setNodeRef, isOver } = useDroppable({ id: BACKLOG_KEY, data: { patch: {} } });
+
+  const groups = useMemo(() => {
+    if (ui.by === "prio") {
+      return PRIO.map((g) => ({ key: `p${g.p}`, label: g.label, dot: g.dot, items: items.filter((t) => t.priority === g.p), patch: { priority: g.p } as Partial<Task> }));
+    }
+    const known = new Set(projects.map((p) => p.id));
+    return [
+      ...liveProjects(projects)
+        .sort((a, b) => a.name.localeCompare(b.name, "ru"))
+        .map((p) => ({ key: p.id, label: p.name, dot: undefined, items: items.filter((t) => t.projectId === p.id), patch: { projectId: p.id } as Partial<Task> })),
+      { key: "none", label: "Без проекта", dot: undefined, items: items.filter((t) => !t.projectId || !known.has(t.projectId)), patch: { projectId: undefined } as Partial<Task> },
+    ];
+  }, [ui.by, items, projects]);
+  const shown = groups.filter((g) => g.items.length > 0);
+
+  return (
+    <div ref={ui.collapsed ? setNodeRef : undefined} className={cn("rounded-2xl px-3 pb-3 pt-2 transition-colors", isOver && ui.collapsed ? "bg-white/[0.07]" : "bg-white/[0.025]")}>
+      <div className="flex flex-wrap items-center gap-3 px-2 py-2">
+        <button type="button" onClick={() => change({ collapsed: !ui.collapsed })} className="flex items-center gap-2 text-left">
+          <ChevronDown className={cn("h-4 w-4 text-white/40 transition-transform", ui.collapsed && "-rotate-90")} />
+          <span className="text-[15px] font-medium text-white/90">
+            Бэклог<span className="font-normal text-white/40"> · без срока</span>
+          </span>
+          {items.length > 0 && <span className="text-[13px] tabular-nums text-white/40">{items.length}</span>}
+        </button>
+        {!ui.collapsed && (
+          <div className="ml-auto flex rounded-xl bg-white/[0.05] p-1 text-[13px]">
+            {(["prio", "project"] as const).map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => change({ by: b })}
+                className={cn("rounded-lg px-3 py-1", ui.by === b ? "bg-white/[0.1] text-white" : "text-white/55 hover:text-white/85")}
+              >
+                {b === "prio" ? "По приоритету" : "По проекту"}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+      {!ui.collapsed && (
+        <div className="mt-1 space-y-1 border-t border-dashed border-white/[0.08] pt-2">
+          {shown.map((g) => (
+            <BacklogGroup key={`${ui.by}-${g.key}`} gkey={g.key} label={g.label} dot={g.dot} items={g.items} patch={g.patch} />
+          ))}
+          {shown.length === 0 && <AddLine placeholder="Задача без срока" fields={{}} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BacklogGroup({ gkey, label, dot, items, patch }: { gkey: string; label: string; dot?: string; items: Task[]; patch: Partial<Task> }) {
+  const id = `${BACKLOG_KEY}:${gkey}`;
+  const { setNodeRef, isOver } = useDroppable({ id, data: { patch } });
+  const [all, setAll] = useState(false);
+  const list = all ? items : items.slice(0, BACKLOG_CAP);
+  return (
+    <div ref={setNodeRef} className={cn("rounded-xl p-2 transition-colors", isOver && "bg-white/[0.06]")}>
+      <div className="flex items-center gap-2 px-1 pb-2">
+        {dot ? <span className={cn("h-2 w-2 rounded-full", dot)} /> : <Box className="h-3.5 w-3.5 text-white/40" />}
+        <span className="text-[14px] font-medium text-white/85">{label}</span>
+        <span className="text-[13px] tabular-nums text-white/40">{items.length}</span>
+      </div>
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr))" }}>
+        {list.map((t) => (
+          <Card key={t.id} task={t} dragId={t.id} />
+        ))}
+      </div>
+      {items.length > BACKLOG_CAP && (
+        <button type="button" onClick={() => setAll((v) => !v)} className="mt-2 px-1 text-[13px] text-white/45 hover:text-white/85">
+          {all ? "Свернуть" : `Ещё ${items.length - BACKLOG_CAP}`}
+        </button>
+      )}
+      <AddLine placeholder={`Задача · ${label}`} fields={patch} />
     </div>
   );
 }

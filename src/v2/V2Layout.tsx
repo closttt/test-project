@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import {
   Archive,
   ArrowUpLeft,
@@ -87,6 +87,16 @@ export function V2Layout() {
   const navigate = useNavigate();
   const { setQuickAddOpen } = useUI();
   const boxMatch = useMatch("/v2/box/:id");
+
+  // ?add=1 (the desktop app's «+» in the macOS widget) opens quick add once, then leaves the URL.
+  const location = useLocation();
+  useEffect(() => {
+    const sp = new URLSearchParams(location.search);
+    if (sp.get("add") !== "1") return;
+    setQuickAddOpen(true);
+    sp.delete("add");
+    navigate({ pathname: location.pathname, search: sp.toString() ? `?${sp}` : "" }, { replace: true });
+  }, [location.search, location.pathname, navigate, setQuickAddOpen]);
 
   // «N» anywhere (outside a text field) opens quick add — same key as the classic app.
   useEffect(() => {
