@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Inbox,
   Plus,
+  Search,
   Settings2,
   StickyNote,
   Sun,
@@ -63,7 +64,25 @@ export function V2Layout() {
   const today = localDayStr();
   const todayOpen = useMemo(() => todayTasks(tasks, today).filter((t) => !t.done).length, [tasks, today]);
   const inboxOpen = useMemo(() => boxTasks(tasks, "inbox").filter((t) => !t.done).length, [tasks]);
-  const { groups, loose } = useMemo(() => groupBoxes(clients, projects), [clients, projects]);
+  const all = useMemo(() => groupBoxes(clients, projects), [clients, projects]);
+
+  // Общий поиск по клиентам и проектам: a client stays when its name or one of its boxes
+  // matches (a name match keeps all its boxes); finished boxes that match are listed too.
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const q = query.trim().toLowerCase();
+  const has = (s: string) => s.toLowerCase().includes(q);
+  const { groups, loose } = useMemo(() => {
+    if (!q) return all;
+    return {
+      groups: all.groups
+        .map((g) => (has(g.client.name) ? g : { ...g, boxes: g.boxes.filter((b) => has(b.name)) }))
+        .filter((g) => g.boxes.length > 0),
+      loose: all.loose.filter((b) => has(b.name)),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, q]);
+  const archivedHits = useMemo(() => (q ? projects.filter((p) => p.archivedAt && has(p.name)) : []), [projects, q]);
   const openIn = (id: string) => tasks.filter((t) => !t.archivedAt && !t.done && t.projectId === id).length;
   const navigate = useNavigate();
   const { setQuickAddOpen } = useUI();
@@ -74,6 +93,12 @@ export function V2Layout() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "л")) {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
       if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "n" || e.key === "т")) {
         e.preventDefault();
         setQuickAddOpen(true);
@@ -151,6 +176,24 @@ export function V2Layout() {
 
         <div className="mx-3 my-4 border-t border-dashed border-white/[0.08]" />
 
+        <label className="mb-4 flex items-center gap-2 rounded-lg bg-white/[0.05] px-3 py-[7px] text-white/40 focus-within:bg-white/[0.08] focus-within:text-white/75">
+          <Search className="h-4 w-4 shrink-0" />
+          <input
+            ref={searchRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setQuery("");
+                e.currentTarget.blur();
+              }
+            }}
+            placeholder="Клиенты и проекты"
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-white/90 outline-none placeholder:text-white/35"
+          />
+          {!query && <kbd className="text-[11px] text-white/30">⌘K</kbd>}
+        </label>
+
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
           <div>
             <Heading onAdd={() => setCreating({ kind: "client" })} addLabel="Новый клиент">
@@ -168,7 +211,7 @@ export function V2Layout() {
                   {g.boxes.map((p) => boxItem(p, true))}
                 </Group>
               ))}
-              {emptyGroups.map((c) => (
+              {!q && emptyGroups.map((c) => (
                 <Group key={c.id} name={c.name} onAdd={() => setCreating({ kind: "project", clientId: c.id })}>
                   {creating?.kind === "project" && creating.clientId === c.id && (
                     <InlineCreate nested placeholder="Название проекта" onDone={(name) => (name && createProject(name, c.id), setCreating(null))} />
@@ -186,6 +229,19 @@ export function V2Layout() {
             )}
             <div className="space-y-0.5">{loose.map((p) => boxItem(p))}</div>
           </div>
+          {q && archivedHits.length > 0 && (
+            <div>
+              <Heading>В архиве</Heading>
+              <div className="space-y-0.5">
+                {archivedHits.map((p) => (
+                  <Item key={p.id} to="/v2/archive" icon={<Archive className="h-[18px] w-[18px]" />} label={p.name} />
+                ))}
+              </div>
+            </div>
+          )}
+          {q && groups.length === 0 && loose.length === 0 && archivedHits.length === 0 && (
+            <p className="px-3 text-[13px] text-white/40">Ничего не нашлось по «{query.trim()}»</p>
+          )}
         </div>
 
         <div className="space-y-0.5 pt-3">
