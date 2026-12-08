@@ -25,6 +25,10 @@ const Changelog = lazy(() => import("@/design-lab/screens/changelog/craft/v1"));
 const Archive = lazy(() => import("@/pages/Archive"));
 // Desktop app panel «Сегодня» (desktop/main.cjs) — bare, outside GlobalLayout: no dock, no engines.
 const TodayWidget = lazy(() => import("@/pages/TodayWidget"));
+// v2 «Коробки» — the simplified CRM (src/v2): Сегодня + project boxes, own shell, same store.
+const V2Layout = lazy(() => import("@/v2/V2Layout").then((m) => ({ default: m.V2Layout })));
+const V2Today = lazy(() => import("@/v2/TodayScreen"));
+const V2Box = lazy(() => import("@/v2/BoxScreen"));
 
 function PageFallback() {
   return <div className="min-h-screen" style={{ background: "#060607" }} />;
@@ -35,6 +39,11 @@ export default function App() {
     <Suspense fallback={<PageFallback />}>
       <Routes>
         <Route path="/widget" element={<TodayWidget />} />
+        <Route path="/v2" element={<V2Layout />}>
+          <Route index element={<V2Today />} />
+          <Route path="inbox" element={<V2Box inbox />} />
+          <Route path="box/:id" element={<V2Box />} />
+        </Route>
         <Route element={<GlobalLayout />}>
           {/* Focus mode is full-screen (no sidebar, no dock) but keeps the global engines, so
               meeting alerts still ring while focusing. */}
