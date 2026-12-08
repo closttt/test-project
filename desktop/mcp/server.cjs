@@ -238,7 +238,17 @@ process.stdin.on("data", (chunk) => {
       send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
       continue;
     }
-    handle(msg);
+    inFlight++;
+    handle(msg).finally(() => {
+      inFlight--;
+      if (stdinClosed && !inFlight) process.exit(0);
+    });
   }
 });
-process.stdin.on("end", () => process.exit(0));
+// The client closed stdin: answer what is still running, then exit (not before — the reply was lost).
+let inFlight = 0;
+let stdinClosed = false;
+process.stdin.on("end", () => {
+  stdinClosed = true;
+  if (!inFlight) process.exit(0);
+});

@@ -11,7 +11,7 @@
 //    всё правится на месте; открывается из строки меню, из виджета и по ⌥⌘T;
 //  - нативный виджет macOS (native/TodayWidget.swift) — читает снимок задач, который сюда
 //    присылает веб-часть (preload → ipc "publish-today"), и открывает панель по клику.
-const { app, BrowserWindow, Menu, Tray, shell, nativeTheme, session, ipcMain, globalShortcut, nativeImage } = require("electron");
+const { app, BrowserWindow, Menu, Tray, shell, nativeTheme, session, ipcMain, globalShortcut, nativeImage, screen } = require("electron");
 const { execFile } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -69,6 +69,17 @@ function saveState() {
     } catch {}
   }, 300);
 }
+/** Saved x/y only if the window would land on a connected display: the bounds may come from a
+ *  monitor that is unplugged now, and Electron would open the window off-screen. */
+function onScreen(s) {
+  if (typeof s.x !== "number" || typeof s.y !== "number") return {};
+  const visible = screen.getAllDisplays().some(({ workArea: a }) => {
+    const w = Math.min(s.x + s.width, a.x + a.width) - Math.max(s.x, a.x);
+    const h = Math.min(s.y + s.height, a.y + a.height) - Math.max(s.y, a.y);
+    return w >= 100 && h >= 50;
+  });
+  return visible ? { x: s.x, y: s.y } : {};
+}
 function trackBounds(win, key) {
   const update = () => {
     if (win.isDestroyed()) return;
@@ -123,8 +134,7 @@ const webPreferences = {
 function createMain({ show = true } = {}) {
   const s = state.main;
   const win = new BrowserWindow({
-    x: s.x,
-    y: s.y,
+    ...onScreen(s),
     width: s.width,
     height: s.height,
     minWidth: 900,
@@ -164,8 +174,7 @@ function showMain(url) {
 function createPanel() {
   const s = state.panel;
   const win = new BrowserWindow({
-    x: s.x,
-    y: s.y,
+    ...onScreen(s),
     width: s.width,
     height: s.height,
     minWidth: 300,
@@ -313,8 +322,10 @@ ipcMain.on("widget-ready", (e) => {
   const wc = e.sender;
   if (!consumers.has(wc)) {
     consumers.add(wc);
-    // После перезагрузки страницы подписки уже нет, пока она не придёт снова.
-    wc.on("did-start-loading", () => consumers.delete(wc));
+    // После перезагрузки страницы подписки уже нет, пока она не придёт снова. Только
+    // did-navigate (новый документ): did-start-loading срабатывает и на pushState, то есть на
+    // каждом переходе внутри CRM, — окно выпадало из подписчиков навсегда (08.12.2026).
+    wc.on("did-navigate", () => consumers.delete(wc));
     wc.once("destroyed", () => consumers.delete(wc));
   }
   flushWidgetActions();
@@ -359,7 +370,7 @@ ipcMain.on("mcp-ready", (e) => {
   const wc = e.sender;
   if (mcpConsumers.has(wc)) return;
   mcpConsumers.add(wc);
-  wc.on("did-start-loading", () => mcpConsumers.delete(wc));
+  wc.on("did-navigate", () => mcpConsumers.delete(wc)); // не did-start-loading — см. widget-ready
   wc.once("destroyed", () => mcpConsumers.delete(wc));
 });
 ipcMain.on("mcp-result", (_e, msg) => {
