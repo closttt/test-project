@@ -27,7 +27,7 @@ import { useData } from "@/store/DataProvider";
 import { useUI } from "@/store/UIProvider";
 import { ACCENTS } from "@/types";
 
-import { ACCENT_OPTIONS, accentVars, loadAccent, saveAccent } from "./accent";
+import { ACCENT, accentVars } from "./accent";
 import { boxTasks, groupBoxes } from "./model";
 
 /**
@@ -43,14 +43,7 @@ import { boxTasks, groupBoxes } from "./model";
 export function V2Layout() {
   const { tasks, clients, projects, addClient, addProject, settings } = useData();
 
-  const [accent, setAccentState] = useState(loadAccent);
-  const setAccent = (id: string) => {
-    const next = ACCENT_OPTIONS.find((a) => a.id === id);
-    if (!next) return;
-    saveAccent(id);
-    setAccentState(next);
-  };
-  const BRAND = useMemo(() => accentVars(accent), [accent]);
+  const BRAND = useMemo(() => accentVars(ACCENT), []);
 
   // Portals (menus, quick add) live outside this tree, so the accent goes on <html> too.
   // DataProvider writes the classic accent there on mount and on settings changes — re-apply
@@ -196,7 +189,6 @@ export function V2Layout() {
         </div>
 
         <div className="space-y-0.5 pt-3">
-          <AccentPicker value={accent.id} onChange={setAccent} />
           <Item to="/v2/archive" icon={<Archive className="h-[18px] w-[18px]" />} label="Архив" />
           <Item to="/v2/settings" icon={<Settings2 className="h-[18px] w-[18px]" />} label="Настройки" />
           <Item to="/" icon={<ArrowUpLeft className="h-[18px] w-[18px]" />} label="Прежний интерфейс" />
@@ -217,28 +209,6 @@ export function V2Layout() {
   );
 }
 
-
-/** Trial picker for the interface accent — goes away once the owner has chosen. */
-function AccentPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  return (
-    <div className="mb-2 px-3">
-      <div className="pb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-white/40">Акцент · на выбор</div>
-      <div className="flex items-center gap-2">
-        {ACCENT_OPTIONS.map((a) => (
-          <button
-            key={a.id}
-            type="button"
-            title={a.label}
-            aria-label={a.label}
-            onClick={() => onChange(a.id)}
-            className={cn("h-6 w-6 rounded-full ring-offset-2 ring-offset-[#0d0e10] transition-transform hover:scale-110", value === a.id && "ring-2 ring-white/70")}
-            style={{ background: a.hex }}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function Heading({ children, onAdd, addLabel }: { children: ReactNode; onAdd?: () => void; addLabel?: string }) {
   return (

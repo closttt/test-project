@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
 
 /**
- * Interface accent of /v2 — on trial: the owner picks one from the sidebar, then it gets fixed
- * and the picker goes. The brand lime (#adfb0c) stays for the website; in the app it was too loud.
+ * Interface accent of /v2 — sand beige, picked by the owner from six calm options (indigo, blue,
+ * sage, amber, coral, mono). The brand lime (#adfb0c) stays for the website: too loud for an app.
  * `hsl` feeds the shadcn tokens (--brand, --success, --ring), `hex` the embedded craft screens,
  * `fg` is the text colour on top of the accent.
  */
@@ -14,33 +14,8 @@ export interface Accent {
   fg: string;
 }
 
-export const ACCENT_OPTIONS: Accent[] = [
-  { id: "indigo", label: "Индиго", hex: "#7c7ff5", hsl: "239 86% 72%", fg: "#ffffff" },
-  { id: "blue", label: "Синий", hex: "#4c8dff", hsl: "218 100% 65%", fg: "#ffffff" },
-  { id: "sage", label: "Шалфей", hex: "#5fcfa0", hsl: "155 54% 59%", fg: "#06140e" },
-  { id: "amber", label: "Янтарь", hex: "#f0b24a", hsl: "38 85% 62%", fg: "#1a1206" },
-  { id: "coral", label: "Коралл", hex: "#ff7f6e", hsl: "7 100% 72%", fg: "#1d0a07" },
-  { id: "mono", label: "Монохром", hex: "#ededed", hsl: "0 0% 93%", fg: "#0a0a0a" },
-];
-
-const KEY = "crm-v2-accent";
-
-export function loadAccent(): Accent {
-  try {
-    const id = localStorage.getItem(KEY);
-    return ACCENT_OPTIONS.find((a) => a.id === id) ?? ACCENT_OPTIONS[0];
-  } catch {
-    return ACCENT_OPTIONS[0];
-  }
-}
-
-export function saveAccent(id: string) {
-  try {
-    localStorage.setItem(KEY, id);
-  } catch {
-    /* trial convenience only */
-  }
-}
+/** Chosen by the owner on 08.12.2026: a calm sand beige. */
+export const ACCENT: Accent = { id: "sand", label: "Бежевый", hex: "#dcc39a", hsl: "37 49% 73%", fg: "#1a140b" };
 
 function hexToHsl(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
