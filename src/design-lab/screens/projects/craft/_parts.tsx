@@ -309,7 +309,7 @@ export function SortMenu({ s, size = 40 }: { s: ProjectsScreen; size?: number })
               style={{ height: 40, borderRadius: R.small, fontSize: 14, color: s.sort === x.id ? C.text : C.text2, background: s.sort === x.id ? SOFT : undefined }}
             >
               {x.label}
-              {s.sort === x.id && <Check size={15} strokeWidth={2} color={C.accent} />}
+              {s.sort === x.id && <Check size={15} strokeWidth={2} style={{ color: C.accent }} />}
             </button>
           ))}
         </div>

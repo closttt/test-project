@@ -1818,7 +1818,7 @@ function Toast({ msg }: { msg: string | null }) {
         className="flex items-center gap-2.5 px-5"
         style={{ height: 48, borderRadius: 999, background: C.panel, boxShadow: `inset 0 0 0 1px ${C.line2}, 0 20px 50px rgba(0,0,0,0.55)`, fontSize: 14, color: C.text }}
       >
-        <Check size={16} strokeWidth={2} color={C.accent} />
+        <Check size={16} strokeWidth={2} style={{ color: C.accent }} />
         {msg}
       </div>
     </div>

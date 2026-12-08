@@ -236,7 +236,7 @@ export function TagChip({ tag, size = 24 }: { tag: string; size?: number }) {
 
 /** Pin glyph for a pinned note — accent, filled. */
 export function PinMark({ size = 14 }: { size?: number }) {
-  return <Pin size={size} strokeWidth={1.75} color={C.accent} fill={C.accent} className="shrink-0" style={{ transform: "rotate(30deg)" }} />;
+  return <Pin size={size} strokeWidth={1.75} className="shrink-0" style={{ color: C.accent, fill: C.accent, transform: "rotate(30deg)" }} />;
 }
 
 /** Hover-revealed row actions: pin + trash (the pin stays visible on pinned notes). */
@@ -355,7 +355,7 @@ export function TagPicker({ value, onChange, options, size = 36, trailing }: { v
             className="inline-flex items-center gap-1.5 px-3.5 transition-colors"
             style={{ height: size, borderRadius: 999, fontSize: 14, background: on ? "rgba(10,132,255,0.14)" : "transparent", boxShadow: on ? "none" : `inset 0 0 0 1px ${C.line}`, color: on ? C.text : C.text2 }}
           >
-            {on && <Check size={14} strokeWidth={2} color={C.accent} />}#{t}
+            {on && <Check size={14} strokeWidth={2} style={{ color: C.accent }} />}#{t}
           </button>
         );
       })}

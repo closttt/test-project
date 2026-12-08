@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 
 import { Btn, C, Empty, IconBtn, R, Ring, RoundCheck, StatusPill, T, TONE, dashed, plural, type Tone } from "@/design-lab/screens/_kit/craft";
-import { MenuRow, SubAdd, SubMenu, TaskEditor as SharedTaskEditor, TaskMenu, takePrio, useTasksModel } from "@/design-lab/screens/tasks/craft/_parts";
+import { EXTRA_TAG, LinkChip, MenuRow, SubAdd, SubMenu, TaskEditor as SharedTaskEditor, TaskMenu, takePrio, useTasksModel } from "@/design-lab/screens/tasks/craft/_parts";
 import { useData } from "@/store/DataProvider";
 import { useToast } from "@/store/ToastProvider";
 import { addDays, dueLabel, isOverdue, localDayStr } from "@/lib/format";
@@ -232,6 +232,13 @@ export function useProjectModel(route?: ModelRoute) {
   const health = projectHealth(projectTasks);
   const spentMin = projectTasks.reduce((s, t) => s + (t.spentMin || 0), 0);
   const estimateMin = projectTasks.reduce((s, t) => s + (t.estimateMin || 0), 0);
+  /** Extra work outside the scope (tag «доп»): count and hours tracked / estimated. */
+  const extra = useMemo(() => {
+    const xs = projectTasks.filter((t) => t.tags.includes(EXTRA_TAG));
+    return { n: xs.length, spent: xs.reduce((s, t) => s + (t.spentMin || 0), 0), est: xs.reduce((s, t) => s + (t.estimateMin || 0), 0) };
+  }, [projectTasks]);
+  /** Hours of work left: estimates of open tasks. */
+  const leftMin = projectTasks.reduce((s, t) => s + (t.done ? 0 : t.estimateMin || 0), 0);
   const client = project?.clientId ? clients.find((c) => c.id === project.clientId) : undefined;
   const comments = useMemo(() => [...(project?.comments ?? [])].sort((a, b) => b.at.localeCompare(a.at)), [project?.comments]);
   const files: Attachment[] = project?.files ?? [];
@@ -312,8 +319,9 @@ export function useProjectModel(route?: ModelRoute) {
     },
     toggle: (id: string) => {
       const t = tasks.find((x) => x.id === id);
-      if (t && !t.done) setJustDone((s) => new Set(s).add(id));
-      data.toggleTask(id);
+      if (!t) return;
+      if (!t.done) setJustDone((s) => new Set(s).add(id));
+      tm.actions.toggle(t);
     },
     update: data.updateTask,
     remove: (t: Task) => {
@@ -322,7 +330,17 @@ export function useProjectModel(route?: ModelRoute) {
       toast("Задача удалена", { actionLabel: "Вернуть", onAction: run });
     },
     moveToSection: (id: string, section: string | null) => data.updateTask(id, { section: section ?? undefined }),
-    toggleSubtask: data.toggleSubtask,
+    toggleSubtask: (taskId: string, subId: string) => tm.actions.toggleSub(taskId, subId),
+    /** Save this project as a template: its sections and open tasks (titles + sections). */
+    saveAsTemplate: () => {
+      if (!project) return;
+      data.addProjectTemplate(
+        project.name,
+        sections,
+        projectTasks.filter((t) => !t.done).map((t) => ({ title: t.title, section: t.section && sections.includes(t.section) ? t.section : undefined }))
+      );
+      toast(`Шаблон «${project.name}» сохранён — он есть в «Новый проект → из шаблона»`);
+    },
     addSubtask: data.addSubtask,
     deleteSubtask: data.deleteSubtask,
     addSection: (name: string) => {
@@ -391,6 +409,8 @@ export function useProjectModel(route?: ModelRoute) {
     health,
     spentMin,
     estimateMin,
+    extra,
+    leftMin,
     comments,
     files,
     linkedNotes,
@@ -464,7 +484,7 @@ export function ProjectSwitcher({ m, size = 44, align = "right" }: { m: ProjectM
                     {STATUS_LABEL[p.status]} · {o ? `${o} ${plural(o, "открытая", "открытые", "открытых")}` : total ? "всё закрыто" : "нет задач"}
                   </span>
                 </span>
-                {on && <Check size={16} strokeWidth={2} color={C.accent} />}
+                {on && <Check size={16} strokeWidth={2} style={{ color: C.accent }} />}
               </button>
             );
           })}
@@ -547,6 +567,12 @@ export function TaskRow({
           <span className="truncate" style={{ ...T.cell, fontSize: 15, color: t.done ? C.text3 : C.text, textDecorationLine: t.done ? "line-through" : "none", textDecorationColor: C.text3 }}>
             {t.title}
           </span>
+          {t.tags.includes(EXTRA_TAG) && (
+            <span className="shrink-0" title="Доп. работа — вне объёма" style={{ ...T.foot, padding: "1px 7px", borderRadius: 999, background: TONE.amber.bg, color: TONE.amber.fg }}>
+              доп
+            </span>
+          )}
+          <LinkChip t={t} />
           {showSection && t.section && (
             <span className="shrink-0 truncate" style={{ ...T.body, color: C.text3, maxWidth: 160 }}>
               · {t.section}
@@ -1339,6 +1365,18 @@ export function ProjectEditor({ m, onClose }: { m: ProjectModel; onClose: () => 
           ))}
         </div>
       </div>
+      <button
+        type="button"
+        onClick={() => {
+          m.actions.saveAsTemplate();
+          onClose();
+        }}
+        className="self-start px-4 transition-colors hover:bg-[#202025] hover:text-[#F4F5F7]"
+        style={{ height: 36, borderRadius: 999, fontSize: 13, color: C.text2, boxShadow: `inset 0 0 0 1px ${C.line}` }}
+        title="Секции и открытые задачи станут шаблоном для нового проекта"
+      >
+        Сохранить как шаблон
+      </button>
       <DialogFoot
         onClose={onClose}
         onSave={save}

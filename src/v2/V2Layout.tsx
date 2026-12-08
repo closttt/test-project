@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import {
   Archive,
   ArrowUpLeft,
@@ -16,6 +16,7 @@ import {
   Sun,
 } from "lucide-react";
 
+import { QuickAddDialog } from "@/components/QuickAddDialog";
 import { ReminderEngine } from "@/components/ReminderEngine";
 import { MeetingSyncEngine } from "@/components/MeetingSyncEngine";
 import { CalendarSyncEngine } from "@/components/CalendarSyncEngine";
@@ -23,6 +24,8 @@ import { localDayStr } from "@/lib/format";
 import { todayTasks } from "@/lib/todayTasks";
 import { cn } from "@/lib/utils";
 import { useData } from "@/store/DataProvider";
+import { useUI } from "@/store/UIProvider";
+import { ACCENTS } from "@/types";
 
 import { boxTasks, groupBoxes } from "./model";
 
@@ -37,13 +40,45 @@ import { boxTasks, groupBoxes } from "./model";
  * but not the XP one: gamification is gone here.
  */
 export function V2Layout() {
-  const { tasks, clients, projects, addClient, addProject } = useData();
+  const { tasks, clients, projects, addClient, addProject, settings } = useData();
+
+  // Portals (menus, quick add) live outside this tree, so the brand colour goes on <html> too.
+  // DataProvider writes the classic accent there on mount and on settings changes — re-apply
+  // after it, and hand the classic accent back when leaving /v2.
+  useEffect(() => {
+    const root = document.documentElement;
+    const id = setTimeout(() => Object.entries(BRAND).forEach(([k, v]) => root.style.setProperty(k, String(v))));
+    return () => {
+      clearTimeout(id);
+      root.style.setProperty("--brand", ACCENTS[settings.accent].hsl);
+      root.style.setProperty("--ring", ACCENTS[settings.accent].hsl);
+      ["--brand-foreground", "--success", "--success-foreground", "--craft-accent", "--craft-accent-hover", "--craft-accent-fg", "--craft-tile"].forEach((k) =>
+        root.style.removeProperty(k)
+      );
+    };
+  }, [settings.accent]);
   const today = localDayStr();
   const todayOpen = useMemo(() => todayTasks(tasks, today).filter((t) => !t.done).length, [tasks, today]);
   const inboxOpen = useMemo(() => boxTasks(tasks, "inbox").filter((t) => !t.done).length, [tasks]);
   const { groups, loose } = useMemo(() => groupBoxes(clients, projects), [clients, projects]);
   const openIn = (id: string) => tasks.filter((t) => !t.archivedAt && !t.done && t.projectId === id).length;
   const navigate = useNavigate();
+  const { setQuickAddOpen } = useUI();
+  const boxMatch = useMatch("/v2/box/:id");
+
+  // «N» anywhere (outside a text field) opens quick add — same key as the classic app.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "n" || e.key === "т")) {
+        e.preventDefault();
+        setQuickAddOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setQuickAddOpen]);
 
   // Clients that have no live boxes yet still show up as empty groups once just created.
   const [freshClients, setFreshClients] = useState<string[]>([]);
@@ -89,9 +124,18 @@ export function V2Layout() {
   );
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#0d0e10] text-white">
+    <div className="flex h-screen overflow-hidden bg-[#0d0e10] text-white" style={BRAND}>
       <aside className="flex w-64 shrink-0 flex-col px-3 pb-3 pt-5">
         <div className="px-3 pb-5 font-mono text-[13px] tracking-[0.18em] text-white/85">ТАСК МЕНЕДЖЕР</div>
+
+        <button
+          type="button"
+          onClick={() => setQuickAddOpen(true)}
+          className="mb-4 flex items-center gap-2 rounded-lg bg-brand px-3 py-2 text-[14px] font-medium text-brand-foreground transition-opacity hover:opacity-90"
+        >
+          <Plus className="h-4 w-4" /> Новая задача
+          <kbd className="ml-auto rounded bg-black/10 px-1.5 text-[11px] font-normal">N</kbd>
+        </button>
 
         <nav className="space-y-0.5">
           <Item to="/v2" end icon={<Sun className="h-[18px] w-[18px]" />} label="Сегодня" count={todayOpen} />
@@ -143,7 +187,7 @@ export function V2Layout() {
 
         <div className="space-y-0.5 pt-3">
           <Item to="/v2/archive" icon={<Archive className="h-[18px] w-[18px]" />} label="Архив" />
-          <Item to="/settings" icon={<Settings2 className="h-[18px] w-[18px]" />} label="Настройки" />
+          <Item to="/v2/settings" icon={<Settings2 className="h-[18px] w-[18px]" />} label="Настройки" />
           <Item to="/" icon={<ArrowUpLeft className="h-[18px] w-[18px]" />} label="Прежний интерфейс" />
         </div>
       </aside>
@@ -153,6 +197,7 @@ export function V2Layout() {
       </main>
 
       {menu && <BoxMenu {...menu} onClose={() => setMenu(null)} />}
+      <QuickAddDialog key={boxMatch?.params.id ?? "none"} defaultProjectId={boxMatch?.params.id} />
 
       <ReminderEngine />
       <MeetingSyncEngine />
@@ -160,6 +205,23 @@ export function V2Layout() {
     </div>
   );
 }
+
+/**
+ * The brand colour — the owner's lime (#adfb0c, same as alexandrbondar.com / Mentorship) — as the
+ * accent of the whole v2 app: primary buttons, progress, today, ticked boxes. Dark text on it.
+ */
+const BRAND = {
+  "--brand": "80 97% 52%",
+  "--brand-foreground": "0 0% 4%",
+  "--success": "80 97% 52%",
+  "--success-foreground": "0 0% 4%",
+  "--ring": "80 97% 52%",
+  // Embedded classic screens (База знаний, Настройки) read these — see _kit/craft.tsx.
+  "--craft-accent": "#adfb0c",
+  "--craft-accent-hover": "#bdfc3a",
+  "--craft-accent-fg": "#0a0a0a",
+  "--craft-tile": "#adfb0c",
+} as React.CSSProperties;
 
 function Heading({ children, onAdd, addLabel }: { children: ReactNode; onAdd?: () => void; addLabel?: string }) {
   return (

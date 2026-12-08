@@ -24,11 +24,12 @@ function SplitRow({ item, mode, children }: { item: Item; mode: RowMode; childre
   );
 }
 
-export default function SettingsSections() {
+/** `only` — the groups to show (the simplified app keeps notifications, integrations, data). */
+export default function SettingsSections({ only }: { only?: GroupId[] } = {}) {
   const m = useSettingsModel();
   const c = m.ctl;
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState<GroupId>("day");
+  const [active, setActive] = useState<GroupId>(only?.[0] ?? "day");
   const refs = useRef<Partial<Record<GroupId, HTMLElement | null>>>({});
   // Width of the page body (sidebar-independent): the section index hides and rows tighten/stack
   // when there's no room, so nothing overflows at 1280 / 1024.
@@ -48,8 +49,12 @@ export default function SettingsSections() {
 
   const q = query.trim();
   const sections = useMemo(
-    () => GROUPS.map((g) => ({ g, items: visibleItems(c).filter((i) => i.group === g.id && matchItem(i, q)) })).filter((s) => s.items.length > 0),
-    [c, q]
+    () =>
+      GROUPS.filter((g) => !only || only.includes(g.id))
+        .map((g) => ({ g, items: visibleItems(c).filter((i) => i.group === g.id && matchItem(i, q)) }))
+        .filter((s) => s.items.length > 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [c, q, only?.join()]
   );
 
   // Scroll-spy: the section whose top passed the upper third of the viewport is active.
@@ -71,7 +76,7 @@ export default function SettingsSections() {
 
   const go = (id: GroupId) => refs.current[id]?.scrollIntoView({ behavior: "smooth", block: "start" });
 
-  const total = visibleItems(c).length;
+  const total = visibleItems(c).filter((i) => !only || only.includes(i.group)).length;
 
   return (
     <CraftShell
@@ -83,7 +88,7 @@ export default function SettingsSections() {
       <div ref={bodyRef} className="mt-6 grid items-start gap-3" style={{ gridTemplateColumns: showIndex ? "220px minmax(0,1fr)" : "minmax(0,1fr)" }}>
         {showIndex && (
         <nav data-lab-block="index" className="sticky top-5 flex flex-col gap-1 p-2" style={{ background: C.card, borderRadius: R.card }} aria-label="Разделы настроек">
-          {GROUPS.map((g) => {
+          {GROUPS.filter((g) => !only || only.includes(g.id)).map((g) => {
             const has = sections.some((s) => s.g.id === g.id);
             const on = active === g.id && has;
             const Icon = g.icon;

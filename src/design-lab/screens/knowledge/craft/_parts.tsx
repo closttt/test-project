@@ -789,7 +789,7 @@ export function AddBar({
       className="flex min-w-0 flex-1 items-center gap-2 pl-4 pr-1.5"
       style={{ height, borderRadius: 999, background: surface }}
     >
-      <Link2 size={16} strokeWidth={1.75} color={C.accent} className="shrink-0" />
+      <Link2 size={16} strokeWidth={1.75} style={{ color: C.accent }} className="shrink-0" />
       <input
         ref={inputRef}
         value={v}
@@ -806,7 +806,7 @@ export function AddBar({
         style={{ fontSize: 14, color: C.text }}
       />
       {iconOnly ? (
-        <button type="submit" title={label} aria-label={label} className="grid shrink-0 place-items-center transition-[filter] hover:brightness-110" style={{ width: 36, height: 36, borderRadius: 999, background: C.accent, color: "#fff" }}>
+        <button type="submit" title={label} aria-label={label} className="grid shrink-0 place-items-center transition-[filter] hover:brightness-110" style={{ width: 36, height: 36, borderRadius: 999, background: C.accent, color: "var(--craft-accent-fg, #fff)" }}>
           <Plus size={16} strokeWidth={2} />
         </button>
       ) : (

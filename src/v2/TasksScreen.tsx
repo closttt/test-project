@@ -169,6 +169,22 @@ function WeekBoard({ days }: { days: WeekDay[] }) {
     }
   };
 
+  // Пн–Пт are the week; Сб/Вс sit to the side (whatever day the week starts on).
+  const isWeekend = (date: string) => {
+    const [y, m, dd] = date.split("-").map(Number);
+    const wd = new Date(y, m - 1, dd).getDay();
+    return wd === 0 || wd === 6;
+  };
+  const workdays = days.filter((d) => !isWeekend(d.date));
+  const weekend = days.filter((d) => isWeekend(d.date)).sort((a, b) => (a.label === "Суббота" ? -1 : b.label === "Суббота" ? 1 : 0));
+  const dayColumn = (d: WeekDay, compact = false) => (
+    <Column key={d.date} id={d.date} title={d.label} sub={d.short} today={d.isToday} past={d.date < today} compact={compact}>
+      {(byDay[d.date] ?? []).map((t) => (
+        <Card key={`${t.id}@${d.date}`} task={t} dragId={`${t.id}@${d.date}`} />
+      ))}
+    </Column>
+  );
+
   return (
     <DndContext sensors={sensors} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => setDragging(null)}>
       <div className="flex h-full min-h-[24rem] gap-2 overflow-x-auto pb-2">
@@ -177,13 +193,9 @@ function WeekBoard({ days }: { days: WeekDay[] }) {
             <Card key={t.id} task={t} dragId={t.id} />
           ))}
         </Column>
-        {days.map((d) => (
-          <Column key={d.date} id={d.date} title={d.label} sub={d.short} today={d.isToday} past={d.date < today}>
-            {(byDay[d.date] ?? []).map((t) => (
-              <Card key={`${t.id}@${d.date}`} task={t} dragId={`${t.id}@${d.date}`} />
-            ))}
-          </Column>
-        ))}
+        {workdays.map((d) => dayColumn(d))}
+        {/* Saturday and Sunday are extra: one narrow column, each day its own drop zone. */}
+        <div className="flex w-40 shrink-0 flex-col gap-2">{weekend.map((d) => dayColumn(d, true))}</div>
       </div>
       <DragOverlay dropAnimation={null}>{dragging && <CardBody task={dragging} lifted />}</DragOverlay>
     </DndContext>
@@ -197,6 +209,7 @@ function Column({
   today,
   past,
   wide,
+  compact,
   children,
 }: {
   id: string;
@@ -205,6 +218,8 @@ function Column({
   today?: boolean;
   past?: boolean;
   wide?: boolean;
+  /** Weekend half-column: shares the height with the other weekend day. */
+  compact?: boolean;
   children: ReactNode;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
@@ -222,7 +237,7 @@ function Column({
       className={cn(
         "flex min-w-0 shrink-0 flex-col rounded-2xl px-1.5 pb-2 pt-3 transition-colors",
         // The week fits the window: the backlog keeps its width, the days share the rest.
-        wide ? "w-48" : "min-w-[7.5rem] flex-1",
+        wide ? "w-52" : compact ? "min-h-0 flex-1" : "min-w-[8rem] flex-1",
         isOver ? "bg-white/[0.07]" : "bg-white/[0.025]",
         past && "opacity-60"
       )}

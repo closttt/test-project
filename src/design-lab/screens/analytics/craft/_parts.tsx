@@ -576,16 +576,16 @@ export function MonthCompareChart({ cur, prev, curLabel, prevLabel, mode, height
       <svg width={w} height={height} className="absolute inset-0 overflow-visible">
         <defs>
           <linearGradient id="mcfill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor={C.accent} stopOpacity="0.24" />
-            <stop offset="1" stopColor={C.accent} stopOpacity="0" />
+            <stop offset="0" style={{ stopColor: C.accent }} stopOpacity="0.24" />
+            <stop offset="1" style={{ stopColor: C.accent }} stopOpacity="0" />
           </linearGradient>
         </defs>
         {pp.length > 1 && <path d={smooth(pp)} fill="none" stroke="#5E6068" strokeWidth={1.75} strokeDasharray="5 5" />}
         {pc.length > 1 && <path d={`${dc} L${pc[pc.length - 1][0]},${H} L0,${H} Z`} fill="url(#mcfill)" />}
-        {pc.length > 0 && <path d={dc} fill="none" stroke={C.accent} strokeWidth={2.25} />}
+        {pc.length > 0 && <path d={dc} fill="none" style={{ stroke: C.accent }} strokeWidth={2.25} />}
         {hover !== null && <line x1={x(hi)} x2={x(hi)} y1={0} y2={H} stroke={C.text3} strokeDasharray="3 4" />}
         {pp[hi] && <circle cx={pp[hi][0]} cy={pp[hi][1]} r={4} fill={C.panel} stroke="#7A7C84" strokeWidth={1.75} />}
-        {pc[hi] && <circle cx={pc[hi][0]} cy={pc[hi][1]} r={5} fill={C.panel} stroke={C.accent} strokeWidth={2} />}
+        {pc[hi] && <circle cx={pc[hi][0]} cy={pc[hi][1]} r={5} fill={C.panel} style={{ stroke: C.accent }} strokeWidth={2} />}
       </svg>
     );
   } else if (w > 0) {

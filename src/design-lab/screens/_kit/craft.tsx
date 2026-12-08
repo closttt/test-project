@@ -29,8 +29,10 @@ export const C = {
   text: "#F4F5F7",
   text2: "#9A9CA3",
   text3: "#5E6068",
-  accent: "#0A84FF",
-  accentHover: "#2B95FF",
+  // A CSS variable so the simplified app (/v2) can paint embedded craft screens in its brand
+  // colour; everywhere else it falls back to the classic blue.
+  accent: "var(--craft-accent, #0A84FF)",
+  accentHover: "var(--craft-accent-hover, #2B95FF)",
   green: "#2EE6A0",
   red: "#FF4A42",
   amber: "#FFB938",
@@ -177,7 +179,7 @@ export function Btn({
   full?: boolean;
 }) {
   const s: Record<string, CSSProperties> = {
-    primary: { background: C.accent, color: "#fff" },
+    primary: { background: C.accent, color: "var(--craft-accent-fg, #fff)" },
     outline: { background: "transparent", color: "#5AA9FF", boxShadow: `inset 0 0 0 1px ${C.line2}` },
     ghost: { background: C.raise, color: C.text },
     danger: { background: C.red, color: "#fff" },
@@ -692,7 +694,7 @@ export function Ring({ pct, size = 56, stroke = 5, children }: { pct: number; si
     <div className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="absolute inset-0 -rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.raise} strokeWidth={stroke} />
-        {pct > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.accent} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${(Math.min(100, pct) / 100) * c} ${c}`} />}
+        {pct > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" style={{ stroke: C.accent }} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${(Math.min(100, pct) / 100) * c} ${c}`} />}
       </svg>
       <div className="relative">{children}</div>
     </div>

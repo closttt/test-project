@@ -71,7 +71,7 @@ function Current({ t, projectName, onDone, onNext, onOpen, hasNext }: { t: Task;
   return (
     <Panel>
       <div className="flex items-center gap-2" style={{ ...T.foot, color: C.text3 }}>
-        <Target size={14} strokeWidth={1.75} color={C.accent} /> Сейчас в работе
+        <Target size={14} strokeWidth={1.75} style={{ color: C.accent }} /> Сейчас в работе
       </div>
       <h1 className="mt-3" style={{ fontSize: 30, lineHeight: 1.15, fontWeight: 500, letterSpacing: "-0.03em" }}>
         {t.title}

@@ -12,7 +12,7 @@
  * Owner-approved details: no streak card, no avatar in the sidebar; the active section is a clear
  * accent-tinted fill with an accent icon; the title carries a blue tile icon.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Archive,
@@ -245,7 +245,7 @@ export function AssistantBtn() {
   const { setAssistantOpen } = useUI();
   return (
     <IconBtn title="ИИ-ассистент (a)" onClick={() => setAssistantOpen(true)}>
-      <Bot {...ICON} color={C.accent} />
+      <Bot {...ICON} style={{ color: C.accent }} />
     </IconBtn>
   );
 }
@@ -290,7 +290,7 @@ export function MeetingBell({ dot }: { dot?: boolean }) {
   return (
     <div ref={ref} className="relative">
       <IconBtn title="Уведомления" dot={soon || dot} onClick={() => setOpen((o) => !o)}>
-        {soon ? <BellRing {...ICON} color={C.accent} /> : <Bell {...ICON} />}
+        {soon ? <BellRing {...ICON} style={{ color: C.accent }} /> : <Bell {...ICON} />}
       </IconBtn>
       {open && (
         <div
@@ -353,11 +353,11 @@ export function TitleTile({ icon: Icon, size = 48 }: { icon: LucideIcon; size?: 
         width: size,
         height: size,
         borderRadius: 14,
-        background: "linear-gradient(180deg,#3D9DFF 0%,#0A6CF0 100%)",
+        background: "var(--craft-tile, linear-gradient(180deg,#3D9DFF 0%,#0A6CF0 100%))",
         boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 18px rgba(10,132,255,0.25)",
       }}
     >
-      <Icon size={size * 0.46} strokeWidth={1.9} color="#fff" />
+      <Icon size={size * 0.46} strokeWidth={1.9} color="var(--craft-accent-fg, #fff)" />
     </span>
   );
 }
@@ -387,6 +387,12 @@ const DATE_LABEL = () =>
  * `actions` sit right of the bell (primary first); `titleRight` sits at the right of the title row.
  * Pass `bare` to skip the title row when a concept wants its own hero.
  */
+/**
+ * Set by the simplified app (/v2): a craft screen (База знаний, Настройки) renders inside the v2
+ * shell — without its own sidebar, outer padding or page background. Classic routes never set it.
+ */
+export const CraftEmbedContext = createContext(false);
+
 export function CraftShell({
   active,
   crumb,
@@ -414,11 +420,12 @@ export function CraftShell({
   children: ReactNode;
 }) {
   const navigate = useNavigate();
+  const embedded = useContext(CraftEmbedContext);
   return (
-    <div className="flex min-h-screen gap-2 p-3 lg:p-5" style={rootStyle}>
-      <Sidebar active={active} search={search} />
-      <main className="min-w-0 flex-1 p-4 lg:p-6" style={{ background: C.panel, borderRadius: R.page }}>
-        <MobileNav active={active} />
+    <div className={embedded ? "flex min-h-full" : "flex min-h-screen gap-2 p-3 lg:p-5"} style={embedded ? undefined : rootStyle}>
+      {!embedded && <Sidebar active={active} search={search} />}
+      <main className="min-w-0 flex-1 p-4 lg:p-6" style={embedded ? undefined : { background: C.panel, borderRadius: R.page }}>
+        {!embedded && <MobileNav active={active} />}
         <div data-lab-block="topbar" className="flex items-center justify-between gap-4" style={{ height: 44 }}>
           <div className="flex min-w-0 items-center gap-2.5" style={{ ...T.body, color: C.text3 }}>
             <LayoutDashboard size={16} strokeWidth={1.75} className="shrink-0" />

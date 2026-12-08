@@ -123,7 +123,7 @@ export function Composer({
           aria-label="Добавить"
           className={cn(
             "ml-auto flex h-8 w-8 items-center justify-center rounded-full transition-colors",
-            text.trim() ? "bg-white text-black hover:bg-white/85" : "bg-white/[0.08] text-white/35"
+            text.trim() ? "bg-brand text-brand-foreground hover:opacity-90" : "bg-white/[0.08] text-white/35"
           )}
         >
           <ArrowUp className="h-4 w-4" />
