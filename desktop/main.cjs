@@ -17,6 +17,8 @@ const path = require("path");
 const fs = require("fs");
 
 const config = require("./config.json");
+// APP_URL may carry a start path (e.g. …/v2 for the new interface); the panel and the widget
+// routes always hang off the site root, so they use APP_ORIGIN.
 const APP_URL = (process.env.CRM_URL || config.appUrl).replace(/\/$/, "");
 const APP_ORIGIN = new URL(APP_URL).origin;
 const APP_NAME = "Таск менеджер";
@@ -147,6 +149,8 @@ function createMain({ show = true } = {}) {
 }
 
 function showMain(url) {
+  // «Все задачи» in the panel links to the site root: that means the start screen.
+  if (url && isAppUrl(url) && new URL(url).pathname === "/") url = APP_URL;
   if (!mainWindow) mainWindow = createMain({ show: false });
   if (url && isAppUrl(url) && mainWindow.webContents.getURL() !== url) mainWindow.loadURL(url);
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -203,9 +207,9 @@ function createPanel() {
 /** Показать панель «Сегодня»; query — "?add=1" или "?task=<id>" из виджета. */
 function showPanel(query = "") {
   if (!panelWindow) panelWindow = createPanel();
-  const url = `${APP_URL}/widget${query}`;
+  const url = `${APP_ORIGIN}/widget${query}`;
   const current = panelWindow.webContents.getURL();
-  if (!current || query || !current.startsWith(`${APP_URL}/widget`)) panelWindow.loadURL(url);
+  if (!current || query || !current.startsWith(`${APP_ORIGIN}/widget`)) panelWindow.loadURL(url);
   panelWindow.show();
   panelWindow.focus();
 }
