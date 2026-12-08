@@ -238,6 +238,9 @@ function isSnapshot(s) {
 ipcMain.on("publish-today", (e, snapshot) => {
   const from = e.senderFrame?.url ?? "";
   if (!isAppUrl(from) || !isSnapshot(snapshot)) return;
+  // В очереди есть нажатия из виджета, и окно вот-вот их применит — этот снимок ещё без них,
+  // а виджет уже показал результат. Без подписанного окна (старая веб-часть) не ждём.
+  if (consumers.size && pendingActions().length) return;
   const { updatedAt, ...meaningful } = snapshot;
   const key = JSON.stringify(meaningful);
   if (key === lastSnapshot) return;
@@ -250,6 +253,64 @@ ipcMain.on("publish-today", (e, snapshot) => {
     reloadWidget();
   } catch {}
 });
+
+// ── Нажатия в виджете: native пишет команды в actions/, CRM применяет их ──
+const ACTIONS_DIR = path.join(WIDGET_DIR, "actions");
+const ACTION_RE = /^(complete|reopen|priority:[0-3])$/;
+/** Окна, где веб-часть подписалась на команды (preload → "widget-ready"). */
+const consumers = new Set();
+
+function pendingActions() {
+  try {
+    return fs.readdirSync(ACTIONS_DIR).filter((f) => f.endsWith(".json")).sort();
+  } catch {
+    return [];
+  }
+}
+
+function flushWidgetActions() {
+  const files = pendingActions();
+  if (!files.length) return;
+  // Одного окна хватает: второе получит правку через storage-событие (DataProvider).
+  const target = mainWindow && consumers.has(mainWindow.webContents) ? mainWindow.webContents : [...consumers][0];
+  if (!target || target.isDestroyed()) return; // CRM ещё грузится — применим после "widget-ready"
+  for (const f of files) {
+    const file = path.join(ACTIONS_DIR, f);
+    try {
+      const cmd = JSON.parse(fs.readFileSync(file, "utf8"));
+      // Нажатие старше 10 минут (приложение было закрыто) не применяем: задача могла
+      // поменяться на телефоне, а запоздалая галочка удивит.
+      const fresh = Date.now() - Number(cmd.at) < 10 * 60 * 1000;
+      if (fresh && typeof cmd.id === "string" && ACTION_RE.test(cmd.action)) target.send("widget-action", { id: cmd.id, action: cmd.action });
+    } catch {}
+    try {
+      fs.unlinkSync(file);
+    } catch {}
+  }
+}
+
+ipcMain.on("widget-ready", (e) => {
+  if (!isAppUrl(e.senderFrame?.url ?? "")) return;
+  const wc = e.sender;
+  if (!consumers.has(wc)) {
+    consumers.add(wc);
+    // После перезагрузки страницы подписки уже нет, пока она не придёт снова.
+    wc.on("did-start-loading", () => consumers.delete(wc));
+    wc.once("destroyed", () => consumers.delete(wc));
+  }
+  flushWidgetActions();
+});
+
+function watchWidgetActions() {
+  try {
+    fs.mkdirSync(ACTIONS_DIR, { recursive: true });
+    let t;
+    fs.watch(ACTIONS_DIR, () => {
+      clearTimeout(t);
+      t = setTimeout(flushWidgetActions, 120);
+    });
+  } catch {}
+}
 
 // ── Ссылки taskmanager:// из виджета ──
 function handleDeepLink(url) {
@@ -409,6 +470,7 @@ if (!app.requestSingleInstanceLock()) {
     tray.setToolTip(APP_NAME);
     buildTrayMenu();
     globalShortcut.register("Alt+Command+T", togglePanel);
+    watchWidgetActions();
 
     // При входе в систему — тихо: окно CRM живёт скрытым (обновляет виджет), на экране ничего.
     const atLogin = app.getLoginItemSettings().wasOpenedAtLogin || process.argv.includes("--hidden");

@@ -23,7 +23,7 @@ const swiftc = (args) => execFileSync("xcrun", ["swiftc", "-target", target, "-O
 // и потом зовёт @main виджета. С обычным main расширение падает на старте (brk в
 // _EXRunningExtension._shared), и macOS не показывает виджет в галерее.
 swiftc([
-  "-parse-as-library", "-application-extension",
+  "-module-name", "TodayWidget", "-parse-as-library", "-application-extension",
   "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain",
   path.join(native, "TodayWidget.swift"), "-o", path.join(appex, "MacOS/TodayWidget"),
 ]);
@@ -51,4 +51,74 @@ fs.writeFileSync(
 </plist>
 `
 );
-console.log("build/native: TodayWidget.appex + widget-reload готовы");
+// ── Метаданные App Intents ──
+// Кнопки в виджете (TaskActionIntent) работают, только если система знает намерение из
+// Contents/Resources/Metadata.appintents. Обычно его пишет appintentsmetadataprocessor из Xcode;
+// без Xcode — пишем сами, по образцу виджета «Напоминаний» (одно действие, два строковых
+// параметра). Имена должны совпадать с TodayWidget.swift и -module-name выше.
+const MODULE = "TodayWidget";
+const INTENT = "TaskActionIntent";
+const mangled = `${MODULE.length}${MODULE}${INTENT.length}${INTENT}V`;
+const text = (key) => ({ alternatives: [], key });
+const stringType = { primitive: { wrapper: { typeIdentifier: 0 } } };
+const param = (name, title) => ({
+  capabilities: 0,
+  dynamicOptionsSupport: 0,
+  inputConnectionBehavior: 0,
+  isInput: false,
+  isOptional: false,
+  name,
+  resolvableInputTypes: [{ kindValue: 0, valueType: stringType }],
+  title: text(title),
+  typeSpecificMetadata: [],
+  valueType: stringType,
+});
+const actionsdata = {
+  actions: {
+    [INTENT]: {
+      assistantDefinedSchemas: [],
+      assistantDefinedSchemaTraits: [],
+      authenticationPolicy: 0,
+      availabilityAnnotations: { LNPlatformNameWildcard: { introducedVersion: "*" } },
+      descriptionMetadata: { descriptionText: text("Closes, reopens or reprioritises a task from the widget."), searchKeywords: [] },
+      effectiveBundleIdentifiers: [],
+      fullyQualifiedTypeName: `${MODULE}.${INTENT}`,
+      identifier: INTENT,
+      isAuthPolExplicit: false,
+      isDiscoverable: false,
+      mangledTypeName: mangled,
+      mangledTypeNameByBundleIdentifier: {},
+      mangledTypeNameByBundleIdentifierV2: {},
+      mangledTypeNameV2: mangled,
+      openAppWhenRun: false,
+      outputFlags: 0,
+      parameters: [param("taskID", "Task"), param("action", "Action")],
+      presentationStyle: 0,
+      requiredCapabilities: [],
+      supportedModes: 1,
+      systemProtocolMetadata: [],
+      systemProtocolMetadataV2: [],
+      systemProtocols: [],
+      title: text("Задача из виджета"),
+      typeSpecificMetadata: [],
+      visibilityMetadata: { assistantOnly: false, isDiscoverable: false },
+    },
+  },
+  assistantEntities: [],
+  assistantIntentNegativePhrases: [],
+  assistantIntents: [],
+  autoShortcuts: [],
+  entities: {},
+  enums: [],
+  generator: { name: "xcode-tools", version: "27A225b" },
+  negativePhrases: [],
+  queries: {},
+  shortcutTileColor: 14,
+  version: 1,
+};
+const meta = path.join(appex, "Resources/Metadata.appintents");
+fs.mkdirSync(meta, { recursive: true });
+fs.writeFileSync(path.join(meta, "extract.actionsdata"), JSON.stringify(actionsdata));
+fs.writeFileSync(path.join(meta, "version.json"), JSON.stringify({ toolsVersion: "27A225b", version: "3.0" }, null, 2));
+
+console.log("build/native: TodayWidget.appex (+ Metadata.appintents) + widget-reload готовы");

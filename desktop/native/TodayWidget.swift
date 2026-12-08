@@ -3,8 +3,10 @@
 //   ~/Library/Application Support/Task Manager Widget/today.json
 // — снимок списка, который собирает веб-часть (src/lib/todayTasks.ts → widgetSnapshot).
 // Виджет в песочнице: читать этот путь ему разрешает temporary-exception в widget.entitlements.
-// Клик по задаче или «+» открывает панель «Сегодня» в приложении (taskmanager://…): печатать
-// текст внутри виджетов macOS не позволяет.
+// Кружок закрывает / возвращает задачу, плашка приоритета листает Выс → Ср → Низ → — прямо в
+// виджете (TaskActionIntent). Название и «+» открывают панель «Сегодня» в приложении
+// (taskmanager://…): печатать текст внутри виджетов macOS не позволяет.
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -37,9 +39,65 @@ enum Store {
     return try? JSONDecoder().decode(Snapshot.self, from: data)
   }
 
+  static var actionsDir: URL { file.deletingLastPathComponent().appendingPathComponent("actions", isDirectory: true) }
+
+  /// Нажатие в виджете: сразу правит снимок (виджет перерисуется без ожидания приложения)
+  /// и кладёт команду в actions/ — приложение применит её к задачам CRM (main.cjs).
+  static func apply(taskID: String, action: String) {
+    if let data = try? Data(contentsOf: file),
+       var root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+       var tasks = root["tasks"] as? [[String: Any]],
+       let i = tasks.firstIndex(where: { $0["id"] as? String == taskID }) {
+      switch action {
+      case "complete": tasks[i]["done"] = true; tasks[i]["overdue"] = false
+      case "reopen": tasks[i]["done"] = false
+      default:
+        if action.hasPrefix("priority:"), let p = Int(action.dropFirst(9)) { tasks[i]["priority"] = p }
+      }
+      root["tasks"] = tasks
+      let done = tasks.filter { $0["done"] as? Bool == true }.count
+      root["doneCount"] = done
+      root["openCount"] = tasks.count - done
+      if let out = try? JSONSerialization.data(withJSONObject: root) { try? out.write(to: file, options: .atomic) }
+    }
+    let dir = actionsDir
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let stamp = String(format: "%.0f", Date().timeIntervalSince1970 * 1000)
+    let cmd: [String: Any] = ["id": taskID, "action": action, "at": stamp]
+    if let out = try? JSONSerialization.data(withJSONObject: cmd) {
+      try? out.write(to: dir.appendingPathComponent("\(stamp)-\(UUID().uuidString).json"), options: .atomic)
+    }
+  }
+
+  /// Следующий приоритет по кругу, как в панели: — → Выс → Ср → Низ → —.
+  static func nextPriority(_ p: Int) -> Int { p == 0 ? 1 : (p >= 3 ? 0 : p + 1) }
+
   static func todayString(_ d: Date = .now) -> String {
     let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
     return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+  }
+}
+
+// MARK: - Действие из виджета
+
+/// Метаданные App Intents для него пишет scripts/build-widget.mjs (без Xcode их некому
+/// сгенерировать): имя типа, параметры taskID / action. Меняешь здесь — меняй и там.
+struct TaskActionIntent: AppIntent {
+  static var title: LocalizedStringResource = "Задача из виджета"
+  static var isDiscoverable: Bool = false
+
+  @Parameter(title: "Task") var taskID: String
+  @Parameter(title: "Action") var action: String
+
+  init() {}
+  init(taskID: String, action: String) {
+    self.taskID = taskID
+    self.action = action
+  }
+
+  func perform() async throws -> some IntentResult {
+    Store.apply(taskID: taskID, action: action)
+    return .result()
   }
 }
 
@@ -132,19 +190,49 @@ struct PriorityChip: View {
 
 struct TaskRow: View {
   let item: Snapshot.Item
+  /// false — только картинка (превью без WidgetKit): кнопки и ссылки там не рисуются.
+  var interactive = true
+  /// Название открывает панель «Сегодня» (в маленьком виджете ссылки не работают — там нет).
+  var titleLinks = true
+
   var body: some View {
     HStack(spacing: 8) {
-      Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
-        .font(.system(size: 13))
-        .foregroundStyle(item.done ? Palette.brand.opacity(0.7) : Palette.muted)
-      Text(item.title)
-        .font(.system(size: 12.5))
-        .foregroundStyle(item.done ? Palette.muted : (item.overdue ? Palette.risk : Palette.text))
-        .strikethrough(item.done, color: Palette.muted)
-        .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      PriorityChip(priority: item.priority)
+      if interactive {
+        Button(intent: TaskActionIntent(taskID: item.id, action: item.done ? "reopen" : "complete")) { check }
+          .buttonStyle(.plain)
+      } else {
+        check
+      }
+      if interactive && titleLinks {
+        Link(destination: Links.task(item.id)) { title }
+      } else {
+        title
+      }
+      if interactive {
+        Button(intent: TaskActionIntent(taskID: item.id, action: "priority:\(Store.nextPriority(item.priority))")) {
+          PriorityChip(priority: item.priority)
+        }
+        .buttonStyle(.plain)
+      } else {
+        PriorityChip(priority: item.priority)
+      }
     }
+  }
+
+  private var check: some View {
+    Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+      .font(.system(size: 14))
+      .foregroundStyle(item.done ? Palette.brand.opacity(0.7) : Palette.muted)
+      .contentShape(Rectangle())
+  }
+
+  private var title: some View {
+    Text(item.title)
+      .font(.system(size: 12.5))
+      .foregroundStyle(item.done ? Palette.muted : (item.overdue ? Palette.risk : Palette.text))
+      .strikethrough(item.done, color: Palette.muted)
+      .lineLimit(1)
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -215,11 +303,7 @@ struct TodayView: View {
       } else {
         VStack(alignment: .leading, spacing: family == .systemSmall ? 6 : 7) {
           ForEach(s.tasks.prefix(limit)) { item in
-            if family == .systemSmall || !links {
-              TaskRow(item: item)
-            } else {
-              Link(destination: Links.task(item.id)) { TaskRow(item: item) }
-            }
+            TaskRow(item: item, interactive: links, titleLinks: family != .systemSmall)
           }
           if s.tasks.count > limit {
             Text("и ещё \(s.tasks.count - limit)").font(.system(size: 11)).foregroundStyle(Palette.muted)
