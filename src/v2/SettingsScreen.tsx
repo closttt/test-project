@@ -12,6 +12,7 @@ import {
 } from "@/design-lab/screens/settings/craft/_parts";
 import { cn } from "@/lib/utils";
 
+import { ClaudeMark, ClaudeSettings } from "./ClaudeSettings";
 import { Screen } from "./Screen";
 
 /**
@@ -68,7 +69,23 @@ export default function SettingsScreen() {
       }
     >
       <div className="space-y-9 pb-6">
-        {sections.length === 0 && <p className="px-3 py-10 text-center text-[14px] text-white/40">Ничего не найдено по «{q}»</p>}
+        {(!q || /claude|клод|mcp|агент/i.test(q)) && (
+          <section>
+            <div className="mb-3 flex items-center gap-2.5 px-1">
+              <ClaudeMark size={18} />
+              <div>
+                <h2 className="text-[17px] font-semibold text-white">Claude</h2>
+                <p className="mt-0.5 text-[13px] text-white/45">Подключение по MCP — задачи, проекты и заметки прямо в разговоре с Claude</p>
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/[0.03]">
+              <ClaudeSettings />
+            </div>
+          </section>
+        )}
+        {sections.length === 0 && q && !/claude|клод|mcp|агент/i.test(q) && (
+          <p className="px-3 py-10 text-center text-[14px] text-white/40">Ничего не найдено по «{q}»</p>
+        )}
         {sections.map(({ g, items }) => (
           <section key={g.id}>
             <div className="mb-3 flex items-end justify-between gap-4 px-1">

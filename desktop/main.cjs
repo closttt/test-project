@@ -331,6 +331,168 @@ function watchWidgetActions() {
   } catch {}
 }
 
+// ── MCP: Claude Code / Claude Desktop работают с задачами через приложение ──
+// mcp/server.cjs (запускается бинарником приложения в режиме Node) шлёт вызовы сюда, на
+// 127.0.0.1:<port> с токеном из mcp.json; окно CRM выполняет их своим хранилищем (DesktopBridge).
+const http = require("http");
+const crypto = require("crypto");
+const os = require("os");
+const MCP_NAME = "taskmanager";
+const MCP_FILE = () => path.join(app.getPath("userData"), "mcp.json");
+const WRITE_TOOLS = new Set(["add_task", "update_task", "complete_task", "add_note"]);
+let mcpState = { port: 0, token: crypto.randomBytes(24).toString("hex"), write: true };
+try {
+  const prev = JSON.parse(fs.readFileSync(MCP_FILE(), "utf8"));
+  if (typeof prev.write === "boolean") mcpState.write = prev.write;
+} catch {}
+function saveMcp() {
+  try {
+    fs.writeFileSync(MCP_FILE(), JSON.stringify(mcpState), { mode: 0o600 });
+  } catch {}
+}
+
+/** Окна, где веб-часть готова выполнять вызовы MCP (preload → "mcp-ready"). */
+const mcpConsumers = new Set();
+const mcpPending = new Map();
+ipcMain.on("mcp-ready", (e) => {
+  if (!isAppUrl(e.senderFrame?.url ?? "")) return;
+  const wc = e.sender;
+  if (mcpConsumers.has(wc)) return;
+  mcpConsumers.add(wc);
+  wc.on("did-start-loading", () => mcpConsumers.delete(wc));
+  wc.once("destroyed", () => mcpConsumers.delete(wc));
+});
+ipcMain.on("mcp-result", (_e, msg) => {
+  const p = msg && mcpPending.get(msg.id);
+  if (!p) return;
+  mcpPending.delete(msg.id);
+  clearTimeout(p.timer);
+  if (msg.ok) p.resolve(msg.result);
+  else p.reject(new Error(msg.error || "Ошибка в приложении"));
+});
+
+async function mcpTarget() {
+  if (!mainWindow) mainWindow = createMain({ show: false });
+  for (let i = 0; i < 60; i++) {
+    const wc = mainWindow && consumersFirst(mcpConsumers, mainWindow.webContents);
+    if (wc) return wc;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error("CRM ещё загружается — повторите через пару секунд");
+}
+function consumersFirst(set, preferred) {
+  if (set.has(preferred)) return preferred;
+  return [...set][0];
+}
+
+async function mcpCall(name, args) {
+  if (WRITE_TOOLS.has(name) && !mcpState.write) throw new Error("Доступ на запись выключен в настройках «Таск менеджера»");
+  const wc = await mcpTarget();
+  const id = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      mcpPending.delete(id);
+      reject(new Error("CRM не ответила за 20 с"));
+    }, 20000);
+    mcpPending.set(id, { resolve, reject, timer });
+    wc.send("mcp-call", { id, name, args });
+  });
+}
+
+function startMcpServer() {
+  const server = http.createServer((req, res) => {
+    const reply = (code, body) => {
+      res.writeHead(code, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== "POST" || req.url !== "/call") return reply(404, { error: "not found" });
+    const auth = req.headers.authorization || "";
+    const good = Buffer.from(`Bearer ${mcpState.token}`);
+    const got = Buffer.from(auth);
+    if (got.length !== good.length || !crypto.timingSafeEqual(got, good)) return reply(401, { error: "bad token" });
+    let body = "";
+    req.on("data", (c) => {
+      body += c;
+      if (body.length > 1e6) req.destroy();
+    });
+    req.on("end", async () => {
+      try {
+        const { name, args } = JSON.parse(body || "{}");
+        const result = await mcpCall(String(name), args && typeof args === "object" ? args : {});
+        reply(200, { result });
+      } catch (e) {
+        reply(400, { error: String((e && e.message) || e) });
+      }
+    });
+  });
+  server.listen(0, "127.0.0.1", () => {
+    mcpState.port = server.address().port;
+    saveMcp();
+  });
+  app.on("will-quit", () => {
+    server.close();
+    mcpState.port = 0;
+    saveMcp();
+  });
+}
+
+// Что показать и что сделать в «Настройки → Claude».
+const MCP_SERVER_PATH = () => (app.isPackaged ? path.join(process.resourcesPath, "mcp", "server.cjs") : path.join(__dirname, "mcp", "server.cjs"));
+const MCP_ENTRY = () => ({ command: process.execPath, args: [MCP_SERVER_PATH()], env: { ELECTRON_RUN_AS_NODE: "1" } });
+const CLAUDE_DESKTOP_CONFIG = () => path.join(os.homedir(), "Library", "Application Support", "Claude", "claude_desktop_config.json");
+const CLAUDE_CODE_CONFIG = () => path.join(os.homedir(), ".claude.json");
+const quote = (s) => `"${String(s).replace(/(["\\$`])/g, "\\$1")}"`;
+const claudeCodeCommand = () => `claude mcp add ${MCP_NAME} -s user -e ELECTRON_RUN_AS_NODE=1 -- ${quote(process.execPath)} ${quote(MCP_SERVER_PATH())}`;
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+function claudeCli() {
+  const candidates = [path.join(os.homedir(), ".local", "bin", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude", path.join(os.homedir(), ".claude", "local", "claude")];
+  return candidates.find((p) => fs.existsSync(p));
+}
+function mcpInfo() {
+  const desktop = readJson(CLAUDE_DESKTOP_CONFIG());
+  const code = readJson(CLAUDE_CODE_CONFIG());
+  return {
+    command: claudeCodeCommand(),
+    write: mcpState.write,
+    claudeCode: { installed: !!claudeCli(), connected: !!code?.mcpServers?.[MCP_NAME] },
+    claudeDesktop: { installed: fs.existsSync("/Applications/Claude.app") || !!desktop, connected: !!desktop?.mcpServers?.[MCP_NAME] },
+  };
+}
+ipcMain.handle("mcp-info", (e) => (isAppUrl(e.senderFrame?.url ?? "") ? mcpInfo() : null));
+ipcMain.handle("mcp-set-write", (e, on) => {
+  if (!isAppUrl(e.senderFrame?.url ?? "")) return null;
+  mcpState.write = !!on;
+  saveMcp();
+  return mcpInfo();
+});
+ipcMain.handle("mcp-connect-desktop", (e) => {
+  if (!isAppUrl(e.senderFrame?.url ?? "")) return null;
+  const file = CLAUDE_DESKTOP_CONFIG();
+  const cfg = readJson(file) || {};
+  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`);
+  cfg.mcpServers = { ...(cfg.mcpServers || {}), [MCP_NAME]: MCP_ENTRY() };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+  return mcpInfo();
+});
+ipcMain.handle("mcp-connect-code", (e) => {
+  if (!isAppUrl(e.senderFrame?.url ?? "")) return null;
+  const cli = claudeCli();
+  if (!cli) throw new Error("Claude Code не найден — скопируйте команду и выполните её в терминале");
+  return new Promise((resolve, reject) => {
+    execFile(cli, ["mcp", "add", MCP_NAME, "-s", "user", "-e", "ELECTRON_RUN_AS_NODE=1", "--", process.execPath, MCP_SERVER_PATH()], (err, _out, stderr) => {
+      if (err && !/already exists/i.test(String(stderr))) reject(new Error(String(stderr || err.message).trim()));
+      else resolve(mcpInfo());
+    });
+  });
+});
+
 // ── Ссылки taskmanager:// из виджета ──
 function handleDeepLink(url) {
   let u;
@@ -480,6 +642,7 @@ if (!app.requestSingleInstanceLock()) {
     buildTrayMenu();
     globalShortcut.register("Alt+Command+T", showToday);
     watchWidgetActions();
+    startMcpServer();
 
     // При входе в систему — тихо: окно CRM живёт скрытым (обновляет виджет), на экране ничего.
     const atLogin = app.getLoginItemSettings().wasOpenedAtLogin || process.argv.includes("--hidden");

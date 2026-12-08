@@ -70,6 +70,10 @@
       {
         "from": "build/locales/InfoPlist.strings",
         "to": "en.lproj/InfoPlist.strings"
+      },
+      {
+        "from": "mcp/server.cjs",
+        "to": "mcp/server.cjs"
       }
     ],
     "afterPack": "scripts/after-pack.cjs",

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { localDayStr } from "@/lib/format";
+import { runMcpTool } from "@/lib/mcpTools";
 import { widgetSnapshot, type WidgetSnapshot } from "@/lib/todayTasks";
 import { useData } from "@/store/DataProvider";
 import type { Priority } from "@/types";
@@ -11,6 +12,14 @@ export interface WidgetAction {
   action: "complete" | "reopen" | `priority:${Priority}`;
 }
 
+/** What «Настройки → Claude» shows (desktop/main.cjs → mcpInfo). */
+export interface McpInfo {
+  command: string;
+  write: boolean;
+  claudeCode: { installed: boolean; connected: boolean };
+  claudeDesktop: { installed: boolean; connected: boolean };
+}
+
 declare global {
   interface Window {
     /** Exposed by the macOS desktop app's preload (desktop/preload.cjs); absent in a browser. */
@@ -18,6 +27,14 @@ declare global {
       publishToday: (snapshot: WidgetSnapshot) => void;
       /** Older app builds have no widget buttons — hence optional. Returns an unsubscribe. */
       onWidgetAction?: (callback: (action: WidgetAction) => void) => () => void;
+      /** MCP (Claude Code / Desktop): the app forwards tool calls; the handler returns the result. */
+      onMcpCall?: (handler: (name: string, args: Record<string, unknown>) => unknown) => () => void;
+      mcp?: {
+        info: () => Promise<McpInfo | null>;
+        setWrite: (on: boolean) => Promise<McpInfo | null>;
+        connectDesktop: () => Promise<McpInfo | null>;
+        connectCode: () => Promise<McpInfo | null>;
+      };
     };
   }
 }
@@ -32,7 +49,7 @@ declare global {
  * In a plain browser there is no bridge and this does nothing.
  */
 export function DesktopBridge() {
-  const { tasks, toggleTask, updateTask } = useData();
+  const { tasks, toggleTask, updateTask, projects, clients, notes, meetings, addTask, addNote } = useData();
   const [day, setDay] = useState(() => localDayStr());
   useEffect(() => {
     if (!window.taskManagerDesktop) return;
@@ -47,9 +64,16 @@ export function DesktopBridge() {
     return () => clearTimeout(id);
   }, [tasks, day]);
 
-  // Latest state for the action handler without re-subscribing on every change.
-  const latest = useRef({ tasks, toggleTask, updateTask });
-  latest.current = { tasks, toggleTask, updateTask };
+  // Latest state for the handlers without re-subscribing on every change.
+  const latest = useRef({ tasks, toggleTask, updateTask, projects, clients, notes, meetings, addTask, addNote });
+  latest.current = { tasks, toggleTask, updateTask, projects, clients, notes, meetings, addTask, addNote };
+
+  // Claude (MCP) → the same store actions as a click; see lib/mcpTools.
+  useEffect(() => {
+    const subscribe = window.taskManagerDesktop?.onMcpCall;
+    if (!subscribe) return;
+    return subscribe((name, args) => runMcpTool(latest.current, name, args));
+  }, []);
   useEffect(() => {
     const subscribe = window.taskManagerDesktop?.onWidgetAction;
     if (!subscribe) return;
