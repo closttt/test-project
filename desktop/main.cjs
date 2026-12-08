@@ -246,13 +246,21 @@ function togglePanel() {
 // ── Виджет macOS: снимок задач → файл → «перерисуй» ──
 let lastSnapshot = "";
 let reloadTimer = null;
+let widgetAddon;
+/** native/WidgetReloadAddon.swift; кладётся в Contents/Resources (after-pack), в `npm start` его нет. */
+function widgetCenter() {
+  if (widgetAddon === undefined) {
+    try {
+      widgetAddon = require(path.join(process.resourcesPath, "widget-reload.node"));
+    } catch {
+      widgetAddon = null;
+    }
+  }
+  return widgetAddon;
+}
 function reloadWidget() {
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => {
-    // Бинарь кладётся рядом с исполняемым файлом (scripts/after-pack.cjs); в `npm start` его нет.
-    const helper = path.join(path.dirname(process.execPath), "widget-reload");
-    if (fs.existsSync(helper)) execFile(helper, () => {});
-  }, 600);
+  reloadTimer = setTimeout(() => widgetCenter()?.reload(), 600);
 }
 
 function isSnapshot(s) {

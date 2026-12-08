@@ -1,4 +1,4 @@
-// Нативная часть: виджет macOS (TodayWidget.appex) и помощник widget-reload.
+// Нативная часть: виджет macOS (TodayWidget.appex) и модуль widget-reload.node (обновить виджет).
 // Собирается swiftc из Command Line Tools — Xcode не нужен. Результат — build/native/,
 // в бандл приложения его кладёт scripts/after-pack.cjs.
 import { execFileSync } from "node:child_process";
@@ -27,7 +27,12 @@ swiftc([
   "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain",
   path.join(native, "TodayWidget.swift"), "-o", path.join(appex, "MacOS/TodayWidget"),
 ]);
-swiftc([path.join(native, "WidgetReload.swift"), "-o", path.join(out, "widget-reload")]);
+// Модуль Node для главного процесса — см. комментарий в WidgetReloadAddon.swift.
+swiftc([
+  "-emit-library", "-import-objc-header", path.join(native, "napi.h"),
+  "-Xlinker", "-undefined", "-Xlinker", "dynamic_lookup",
+  path.join(native, "WidgetReloadAddon.swift"), "-o", path.join(out, "widget-reload.node"),
+]);
 
 fs.writeFileSync(
   path.join(appex, "Info.plist"),
@@ -121,4 +126,4 @@ fs.mkdirSync(meta, { recursive: true });
 fs.writeFileSync(path.join(meta, "extract.actionsdata"), JSON.stringify(actionsdata));
 fs.writeFileSync(path.join(meta, "version.json"), JSON.stringify({ toolsVersion: "27A225b", version: "3.0" }, null, 2));
 
-console.log("build/native: TodayWidget.appex (+ Metadata.appintents) + widget-reload готовы");
+console.log("build/native: TodayWidget.appex (+ Metadata.appintents) + widget-reload.node готовы");

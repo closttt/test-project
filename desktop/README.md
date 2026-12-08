@@ -12,7 +12,7 @@ Electron-оболочка вокруг задеплоенной CRM (`config.jso
 | Основное окно | `main.cjs` | вся CRM; закрытие прячет окно, CRM живёт в фоне и обновляет виджет |
 | Панель «Сегодня» | `main.cjs` → маршрут `/widget` (`src/pages/TodayWidget.tsx`) | маленькое окно без рамки: задачи на день, приоритет справа, всё правится на месте. ⌥⌘T, иконка в строке меню, клик по виджету. Esc прячет |
 | Виджет macOS | `native/TodayWidget.swift` | задачи на день и приоритеты на рабочем столе / в Центре уведомлений; клик по задаче или «+» открывает панель (`taskmanager://task/<id>`, `taskmanager://add`) |
-| Мост | `preload.cjs` ↔ `src/components/DesktopBridge.tsx` | веб-часть отдаёт снимок задач (`src/lib/todayTasks.ts`), приложение пишет его в `~/Library/Application Support/Task Manager Widget/today.json` и зовёт `widget-reload` |
+| Мост | `preload.cjs` ↔ `src/components/DesktopBridge.tsx` | веб-часть отдаёт снимок задач (`src/lib/todayTasks.ts`), приложение пишет его в `~/Library/Application Support/Task Manager Widget/today.json` и просит macOS перерисовать виджет модулем `widget-reload.node` (`native/WidgetReloadAddon.swift`) — из главного процесса: от отдельного бинаря macOS такой запрос не принимает |
 
 Окна держат одно состояние: `DataProvider` слушает событие `storage` и принимает правки из
 соседнего окна, а не затирает их своим сохранением.
