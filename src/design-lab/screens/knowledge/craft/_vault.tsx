@@ -57,15 +57,7 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (title: str
   );
 }
 
-export function VaultPanel({
-  k,
-  folder,
-  setFolder,
-  globalQuery,
-  onOpenNote,
-  compact,
-  stacked,
-}: {
+export interface VaultTreeProps {
   k: Knowledge;
   /** Selected folder; null = «Все заметки». */
   folder: string | null;
@@ -73,10 +65,14 @@ export function VaultPanel({
   /** The page-wide search also narrows the notes. */
   globalQuery: string;
   onOpenNote: (id: string, fresh?: boolean) => void;
-  compact?: boolean;
-  /** Phones: the tree sits above the list instead of beside it. */
-  stacked?: boolean;
-}) {
+}
+
+/**
+ * Everything the vault does, without its look — the classic tile below and the /v2 screen both
+ * render from it: tree state (remembered expansion, rename, drag & drop), the listed notes,
+ * create / move / delete / import. `VaultOverlays` renders its hidden pickers and dialogs.
+ */
+export function useVaultTree({ k, folder, setFolder, globalQuery, onOpenNote }: VaultTreeProps) {
   const { entries } = k.vault;
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(readExpanded);
@@ -122,6 +118,7 @@ export function VaultPanel({
   }, [k.vault.notes, folder, q]);
   const subfolders = !q && folder ? childrenOf(entries, folder).filter((e) => e.kind === "folder") : [];
 
+  const expand = (id: string) => setExpanded((c) => new Set([...c, id]));
   const toggle = (id: string) =>
     setExpanded((c) => {
       const n = new Set(c);
@@ -197,6 +194,126 @@ export function VaultPanel({
       setDropTarget(null);
     },
   });
+  /** Drag start of a tree row (folder): carries its title for the drag image. */
+  const treeDragStart = (ev: DragEvent, e: NoteEntry) => {
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("text/plain", e.title);
+    dragId.current = e.id;
+  };
+  /** A click on a folder in the tree: select it, unfold it if it has sub-folders. */
+  const pick = (id: string | null) => {
+    setQuery("");
+    setFolder(id);
+    if (id && !expanded.has(id) && childrenOf(entries, id).some((x) => x.kind === "folder")) toggle(id);
+  };
+  const rename = (e: NoteEntry, title: string | null) => {
+    setRenaming(null);
+    if (title !== null && title !== e.title) k.vault.update(e.id, { title });
+  };
+
+  const roots = childrenOf(entries, null).filter((e) => e.kind === "folder");
+  const chain = current ? pathOf(entries, current.id) : [];
+  const rootOn = folder === null && !q;
+
+  return {
+    k,
+    entries,
+    folder,
+    setFolder,
+    query,
+    setQuery,
+    q,
+    total,
+    list,
+    subfolders,
+    roots,
+    current,
+    chain,
+    rootOn,
+    expanded,
+    expand,
+    toggle,
+    renaming,
+    setRenaming,
+    rename,
+    setNewFolder,
+    newFolder,
+    confirm,
+    setConfirm,
+    dropTarget,
+    importOpen,
+    setImportOpen,
+    importRef,
+    folderInput,
+    filesInput,
+    onPicked,
+    newNote,
+    askDelete,
+    doDelete,
+    dropProps,
+    dragSource,
+    treeDragStart,
+    pick,
+  };
+}
+
+export type VaultTree = ReturnType<typeof useVaultTree>;
+
+/** The vault's hidden file pickers (Obsidian folder / .md files) and its folder dialogs. */
+export function VaultOverlays({ m }: { m: VaultTree }) {
+  const { k, folder, current, entries, confirm } = m;
+  return (
+    <>
+      <input
+        ref={m.folderInput}
+        type="file"
+        className="hidden"
+        // Non-standard but supported by every desktop browser: pick a whole folder, keep its paths.
+        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+        multiple
+        onChange={(e) => void m.onPicked(e.currentTarget)}
+      />
+      <input ref={m.filesInput} type="file" className="hidden" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple onChange={(e) => void m.onPicked(e.currentTarget)} />
+
+      {m.newFolder && (
+        <NameDialog
+          title={current ? `Папка в «${noteTitle(current)}»` : "Новая папка"}
+          placeholder="Название папки"
+          onClose={() => m.setNewFolder(false)}
+          onSave={(t) => {
+            const f = k.vault.create("folder", folder, t);
+            if (folder) m.expand(folder);
+            m.setFolder(f.id);
+          }}
+        />
+      )}
+      {confirm && (
+        <ConfirmDialog
+          title={`Удалить папку «${noteTitle(confirm)}»?`}
+          text={`Вместе с ней удалится всё внутри: ${subtreeIds(entries, confirm.id).size - 1}. Сразу после удаления можно нажать «Вернуть».`}
+          onConfirm={() => m.doDelete(confirm)}
+          onClose={() => m.setConfirm(null)}
+        />
+      )}
+    </>
+  );
+}
+
+export function VaultPanel({
+  k,
+  folder,
+  setFolder,
+  globalQuery,
+  onOpenNote,
+  compact,
+  stacked,
+}: VaultTreeProps & {
+  compact?: boolean;
+  /** Phones: the tree sits above the list instead of beside it. */
+  stacked?: boolean;
+}) {
+  const m = useVaultTree({ k, folder, setFolder, globalQuery, onOpenNote });
+  const { entries, query, setQuery, q, total, list, subfolders, expanded, toggle, renaming, setRenaming, setNewFolder, dropTarget, importOpen, setImportOpen, importRef, folderInput, filesInput, newNote, askDelete, dropProps, dragSource } = m;
 
   // A plain render function (not a component): rows keep their DOM across re-renders, so a drag
   // in progress or an open rename survives state updates.
@@ -209,11 +326,7 @@ export function VaultPanel({
       <li key={e.id}>
         <div
           draggable={renaming !== e.id}
-          onDragStart={(ev) => {
-            ev.dataTransfer.effectAllowed = "move";
-            ev.dataTransfer.setData("text/plain", e.title);
-            dragId.current = e.id;
-          }}
+          onDragStart={(ev) => m.treeDragStart(ev, e)}
           onDragEnd={dragSource(e.id).onDragEnd}
           {...dropProps(e.id)}
           onClick={() => {
@@ -282,9 +395,7 @@ export function VaultPanel({
     );
   }
 
-  const roots = childrenOf(entries, null).filter((e) => e.kind === "folder");
-  const chain = current ? pathOf(entries, current.id) : [];
-  const rootOn = folder === null && !q;
+  const { roots, chain, rootOn, current } = m;
 
   return (
     <>
@@ -438,37 +549,7 @@ export function VaultPanel({
         </div>
       </div>
 
-      <input
-        ref={folderInput}
-        type="file"
-        className="hidden"
-        // Non-standard but supported by every desktop browser: pick a whole folder, keep its paths.
-        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
-        multiple
-        onChange={(e) => void onPicked(e.currentTarget)}
-      />
-      <input ref={filesInput} type="file" className="hidden" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple onChange={(e) => void onPicked(e.currentTarget)} />
-
-      {newFolder && (
-        <NameDialog
-          title={current ? `Папка в «${noteTitle(current)}»` : "Новая папка"}
-          placeholder="Название папки"
-          onClose={() => setNewFolder(false)}
-          onSave={(t) => {
-            const f = k.vault.create("folder", folder, t);
-            if (folder) setExpanded((c) => new Set([...c, folder]));
-            setFolder(f.id);
-          }}
-        />
-      )}
-      {confirm && (
-        <ConfirmDialog
-          title={`Удалить папку «${noteTitle(confirm)}»?`}
-          text={`Вместе с ней удалится всё внутри: ${subtreeIds(entries, confirm.id).size - 1}. Сразу после удаления можно нажать «Вернуть».`}
-          onConfirm={() => doDelete(confirm)}
-          onClose={() => setConfirm(null)}
-        />
-      )}
+      <VaultOverlays m={m} />
     </>
   );
 }

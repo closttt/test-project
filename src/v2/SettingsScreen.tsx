@@ -4,7 +4,6 @@ import { Search } from "lucide-react";
 import {
   GROUPS,
   Overlays,
-  groupSummary,
   matchItem,
   useSettingsModel,
   visibleItems,
@@ -20,12 +19,24 @@ import { Screen } from "./Screen";
  * column, a group = a heading + one card of rows, rows split by a dashed rule — name and a line of
  * explanation on the left, the control on the right (or below, for the big integration panels).
  *
- * Only what still applies: notifications & sound, integrations (calendar, AI, Notion, mail, cloud)
+ * Only what still applies: notifications & sound, integrations (calendar, Notion, cloud, login)
  * and data. Day plan, pomodoro, client risk, look and sidebar order belong to features /v2
  * dropped; they stay in the classic settings. The settings model and its controls are shared with
  * the classic screen — only the layout is v2's.
  */
 const SHOWN: GroupId[] = ["notify", "integrations", "data"];
+/**
+ * What the owner actually uses (08.12.2026). Dropped here: push (VAPID not set up), completion
+ * effects (XP / confetti — no gamification in v2), AI assistant and Gmail (not in v2), Hermes
+ * meeting invites, CSV export, templates, reset to demo data. All still live in classic settings.
+ */
+const KEEP = new Set(["notif", "sound", "quiet", "gcal", "notion", "cloud", "auth", "purge", "json"]);
+/** Group captions for what's left (the classic ones list the dropped items too). */
+const DESC: Partial<Record<GroupId, string>> = {
+  notify: "Напоминания, звук и тихие часы",
+  integrations: "Календарь, Notion, облако и вход",
+  data: "Архив и резервная копия",
+};
 
 export default function SettingsScreen() {
   const m = useSettingsModel();
@@ -35,7 +46,7 @@ export default function SettingsScreen() {
   const sections = useMemo(
     () =>
       GROUPS.filter((g) => SHOWN.includes(g.id))
-        .map((g) => ({ g, items: visibleItems(c).filter((i) => i.group === g.id && matchItem(i, q)) }))
+        .map((g) => ({ g, items: visibleItems(c).filter((i) => i.group === g.id && KEEP.has(i.id) && matchItem(i, q)) }))
         .filter((s) => s.items.length > 0),
     [c, q]
   );
@@ -63,9 +74,8 @@ export default function SettingsScreen() {
             <div className="mb-3 flex items-end justify-between gap-4 px-1">
               <div>
                 <h2 className="text-[17px] font-semibold text-white">{g.label}</h2>
-                <p className="mt-0.5 text-[13px] text-white/45">{g.desc}</p>
+                <p className="mt-0.5 text-[13px] text-white/45">{DESC[g.id] ?? g.desc}</p>
               </div>
-              <span className="shrink-0 rounded-full bg-white/[0.05] px-3 py-1 text-[12px] text-white/55">{groupSummary(g.id, c, m)}</span>
             </div>
             <div className="rounded-2xl bg-white/[0.03]">
               {items.map((it, i) => (

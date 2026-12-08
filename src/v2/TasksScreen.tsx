@@ -147,7 +147,9 @@ function WeekBoard({ days }: { days: WeekDay[] }) {
     () =>
       Object.fromEntries(
         days.map((d) => {
-          const on = live.filter((t) => onDay(t, d.date, days, today) && (!t.done || d.date <= today));
+          // Open tasks: their day (overdue ones collect in today's column, so nothing gets lost).
+          // Closed tasks: only on the day they were due — never swept into today with the overdue.
+          const on = live.filter((t) => (t.done ? t.dueDate === d.date : onDay(t, d.date, days, today)));
           return [d.date, [...on.filter((t) => !t.done).sort(byPriority), ...on.filter((t) => t.done)]];
         })
       ) as Record<string, Task[]>,
@@ -249,7 +251,7 @@ function Column({
         </div>
         <div className="text-[12px] text-white/40">{sub}</div>
       </div>
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden">{children}</div>
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden">{children}</div>
       <div className="mt-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-white/35 focus-within:bg-white/[0.05]">
         <Plus className="h-3.5 w-3.5 shrink-0" />
         <input
@@ -281,7 +283,7 @@ function CardBody({ task, lifted }: { task: Task; lifted?: boolean }) {
   return (
     <div
       className={cn(
-        "flex cursor-grab items-start gap-1.5 rounded-lg px-2 py-2 active:cursor-grabbing",
+        "flex min-h-[4.25rem] cursor-grab items-start gap-2 rounded-xl px-2.5 py-3 active:cursor-grabbing",
         lifted ? "w-[10rem] bg-[#26262a]" : "bg-white/[0.045] hover:bg-white/[0.07]"
       )}
     >
@@ -289,7 +291,7 @@ function CardBody({ task, lifted }: { task: Task; lifted?: boolean }) {
         <AnimatedCheckbox checked={task.done} onChange={() => toggleTask(task.id)} size="sm" label={task.title} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className={cn("text-[12.5px] leading-[1.35] [overflow-wrap:anywhere]", task.done ? "text-white/40 line-through" : "text-white/85")}>{task.title}</div>
+        <div className={cn("text-[13px] leading-[1.4] [overflow-wrap:anywhere]", task.done ? "text-white/40 line-through" : "text-white/85")}>{task.title}</div>
         {(project || task.priority > 0) && (
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-white/40">
             {task.priority > 0 && <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", PRIORITY_DOT[task.priority])} />}
