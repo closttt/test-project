@@ -110,6 +110,9 @@ function wireWebContents(win) {
 }
 
 const webPreferences = {
+  // The CRM window usually sits hidden and still has to apply taps from the widget and publish
+  // the new snapshot at once — Chromium's background timer throttling delayed that by minutes.
+  backgroundThrottling: false,
   contextIsolation: true,
   sandbox: true,
   nodeIntegration: false,

@@ -3,9 +3,8 @@
 //   ~/Library/Application Support/Task Manager Widget/today.json
 // — снимок списка, который собирает веб-часть (src/lib/todayTasks.ts → widgetSnapshot).
 // Виджет в песочнице: читать этот путь ему разрешает temporary-exception в widget.entitlements.
-// Кружок закрывает / возвращает задачу, плашка приоритета листает Выс → Ср → Низ → — прямо в
-// виджете (TaskActionIntent). Название и «+» открывают панель «Сегодня» в приложении
-// (taskmanager://…): печатать текст внутри виджетов macOS не позволяет.
+// Строка задачи закрывает / возвращает её, плашка приоритета листает Выс → Ср → Низ → — прямо в
+// виджете (TaskActionIntent); ничего не открывается.
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -145,7 +144,7 @@ enum Palette {
   static let text = Color(white: 0.96)
   static let muted = Color(white: 0.58)
   static let faint = Color(white: 0.30)
-  static let brand = Color(hue: 217 / 360, saturation: 0.91, brightness: 0.96)
+  static let brand = Color(red: 0.863, green: 0.765, blue: 0.604) // #dcc39a — the app accent
   static let risk = Color(hue: 4 / 360, saturation: 0.78, brightness: 0.91)
   static let amber = Color(hue: 38 / 360, saturation: 0.92, brightness: 0.96)
 
@@ -190,30 +189,29 @@ struct PriorityChip: View {
 
 struct TaskRow: View {
   let item: Snapshot.Item
-  /// false — только картинка (превью без WidgetKit): кнопки и ссылки там не рисуются.
+  /// false — только картинка (превью без WidgetKit): кнопки там не рисуются.
   var interactive = true
-  /// Название открывает панель «Сегодня» (в маленьком виджете ссылки не работают — там нет).
-  var titleLinks = true
 
+  // Owner, 08.12.2026: the widget works on its own — a tap does its thing and nothing opens.
+  // The whole row (circle + title) closes / reopens the task; the chip cycles the priority.
   var body: some View {
     HStack(spacing: 8) {
       if interactive {
-        Button(intent: TaskActionIntent(taskID: item.id, action: item.done ? "reopen" : "complete")) { check }
-          .buttonStyle(.plain)
-      } else {
-        check
-      }
-      if interactive && titleLinks {
-        Link(destination: Links.task(item.id)) { title }
-      } else {
-        title
-      }
-      if interactive {
+        Button(intent: TaskActionIntent(taskID: item.id, action: item.done ? "reopen" : "complete")) {
+          HStack(spacing: 8) {
+            check
+            title
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         Button(intent: TaskActionIntent(taskID: item.id, action: "priority:\(Store.nextPriority(item.priority))")) {
           PriorityChip(priority: item.priority)
         }
         .buttonStyle(.plain)
       } else {
+        check
+        title
         PriorityChip(priority: item.priority)
       }
     }
@@ -263,7 +261,6 @@ struct TodayView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .containerBackground(Palette.background, for: .widget)
-    .widgetURL(Links.open)
   }
 
   private var header: some View {
@@ -276,22 +273,10 @@ struct TodayView: View {
         }
       }
       Spacer()
-      if let s = entry.snapshot, family == .systemSmall {
+      if let s = entry.snapshot {
         Text("\(s.openCount)").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.brand)
-      } else if links {
-        Link(destination: Links.add) { plus }
-      } else {
-        plus
       }
     }
-  }
-
-  private var plus: some View {
-    Image(systemName: "plus")
-      .font(.system(size: 11, weight: .bold))
-      .foregroundStyle(Palette.text)
-      .frame(width: 22, height: 22)
-      .background(Palette.brand.opacity(0.9), in: Circle())
   }
 
   @ViewBuilder private var content: some View {
@@ -303,7 +288,7 @@ struct TodayView: View {
       } else {
         VStack(alignment: .leading, spacing: family == .systemSmall ? 6 : 7) {
           ForEach(s.tasks.prefix(limit)) { item in
-            TaskRow(item: item, interactive: links, titleLinks: family != .systemSmall)
+            TaskRow(item: item, interactive: links)
           }
           if s.tasks.count > limit {
             Text("и ещё \(s.tasks.count - limit)").font(.system(size: 11)).foregroundStyle(Palette.muted)
