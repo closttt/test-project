@@ -10,6 +10,7 @@ export function Screen({
   right,
   composer,
   aside,
+  wide = false,
   children,
 }: {
   title: string;
@@ -17,20 +18,22 @@ export function Screen({
   right?: ReactNode;
   composer?: ReactNode;
   aside?: ReactNode;
+  /** Full width instead of the reading column — the week board needs it. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="shrink-0 px-8 pb-3 pt-7">
-          <div className="mx-auto flex max-w-3xl items-baseline gap-3">
+          <div className={`mx-auto flex items-baseline gap-3 ${wide ? "" : "max-w-3xl"}`}>
             <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-white">{title}</h1>
             {subtitle && <span className="truncate text-[14px] text-white/40">{subtitle}</span>}
             <div className="ml-auto">{right}</div>
           </div>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
-          <div className="mx-auto max-w-3xl space-y-4 pt-2">{children}</div>
+          <div className={`mx-auto space-y-4 pt-2 ${wide ? "h-full" : "max-w-3xl"}`}>{children}</div>
         </div>
         {composer && (
           <div className="shrink-0 px-8 pb-6 pt-2">

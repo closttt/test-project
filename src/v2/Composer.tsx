@@ -20,10 +20,20 @@ type Kind = "task" | "note";
  * The one input at the bottom: write, pick «Задача / Заметка» and (where it isn't implied) the
  * box, Enter. A task written on «Сегодня» is due today; a note takes its first line as title.
  */
-export function Composer({ box, dueToday = false, placeholder }: { box?: BoxId; dueToday?: boolean; placeholder?: string }) {
+export function Composer({
+  box,
+  dueToday = false,
+  placeholder,
+  defaultKind = "task",
+}: {
+  box?: BoxId;
+  dueToday?: boolean;
+  placeholder?: string;
+  defaultKind?: Kind;
+}) {
   const { projects, addTask, addNote } = useData();
   const [text, setText] = useState("");
-  const [kind, setKind] = useState<Kind>("task");
+  const [kind, setKind] = useState<Kind>(defaultKind);
   const [target, setTarget] = useState<BoxId>(box ?? "inbox");
   const ref = useRef<HTMLTextAreaElement>(null);
   const boxes = liveProjects(projects);

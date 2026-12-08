@@ -1,9 +1,12 @@
 import { useMemo } from "react";
-import { AlertCircle, CheckCheck, Sun } from "lucide-react";
+import { AlertCircle, CheckCheck, Sun, Video } from "lucide-react";
 
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { localDayStr } from "@/lib/format";
 import { todayTasks } from "@/lib/todayTasks";
+import { cn } from "@/lib/utils";
 import { useData } from "@/store/DataProvider";
+import type { Meeting } from "@/types";
 
 import { Composer } from "./Composer";
 import { longDate, plural } from "./model";
@@ -12,24 +15,32 @@ import { TaskItem } from "./TaskItem";
 import { Screen } from "./Screen";
 
 /**
- * Главный экран: everything that stands on today, across all boxes — overdue first, then today,
- * then what's already closed (folded). Each task says which box it's from. One input below:
- * a task written here is due today.
+ * Главный экран — the whole app is «focus» now: today's meetings and today's tasks, nothing else.
+ * No day plan, no daily quota, no rhythm, no priority board, no XP. Overdue first, then the
+ * day, then what's already closed (folded). One input below: a task written here is due today.
  */
 export default function TodayScreen() {
-  const { tasks } = useData();
+  const { tasks, meetings } = useData();
   const today = localDayStr();
   const list = useMemo(() => todayTasks(tasks, today), [tasks, today]);
   const overdue = list.filter((t) => !t.done && !!t.dueDate && t.dueDate < today);
   const current = list.filter((t) => !t.done && !overdue.includes(t));
   const closed = list.filter((t) => t.done);
+  const dayMeetings = useMemo(
+    () => meetings.filter((m) => m.date === today).sort((a, b) => a.time.localeCompare(b.time)),
+    [meetings, today]
+  );
 
   return (
-    <Screen
-      title="Сегодня"
-      subtitle={longDate()}
-      composer={<Composer dueToday placeholder="Что сделать сегодня?" />}
-    >
+    <Screen title="Сегодня" subtitle={longDate()} composer={<Composer dueToday placeholder="Что сделать сегодня?" />}>
+      {dayMeetings.length > 0 && (
+        <Section icon={<Video className="h-[18px] w-[18px]" />} title="Встречи" extra={plural(dayMeetings.length, "встреча", "встречи", "встреч")}>
+          {dayMeetings.map((m) => (
+            <MeetingItem key={m.id} meeting={m} />
+          ))}
+        </Section>
+      )}
+
       {overdue.length > 0 && (
         <Section icon={<AlertCircle className="h-[18px] w-[18px] text-risk" />} title="Просрочено" extra={plural(overdue.length, "задача", "задачи", "задач")}>
           {overdue.map((t) => (
@@ -38,7 +49,7 @@ export default function TodayScreen() {
         </Section>
       )}
 
-      <Section icon={<Sun className="h-[18px] w-[18px]" />} title="На сегодня" extra={<Progress done={closed.length} total={list.length} />}>
+      <Section icon={<Sun className="h-[18px] w-[18px]" />} title="Задачи дня" extra={list.length ? <Progress done={closed.length} total={list.length} /> : undefined}>
         {current.length === 0 ? (
           <p className="px-3 py-6 text-center text-[14px] text-white/40">
             {list.length ? "Всё на сегодня закрыто." : "На сегодня пусто — напишите задачу ниже."}
@@ -56,5 +67,34 @@ export default function TodayScreen() {
         </Section>
       )}
     </Screen>
+  );
+}
+
+/** A meeting: time, title (opens the call link), client; ticks off like a task. */
+function MeetingItem({ meeting: m }: { meeting: Meeting }) {
+  const { clients, toggleMeeting } = useData();
+  const client = m.clientId ? clients.find((c) => c.id === m.clientId) : undefined;
+  const title = (
+    <span className={cn("text-[15px] leading-6", m.done ? "text-white/40 line-through decoration-white/30" : "text-white/90")}>{m.title}</span>
+  );
+  return (
+    <div className="flex items-start gap-3 rounded-lg px-3 py-2 hover:bg-white/[0.03]">
+      <div className="pt-[3px]">
+        <AnimatedCheckbox checked={!!m.done} onChange={() => toggleMeeting(m.id)} label={m.title} />
+      </div>
+      <span className="w-12 shrink-0 pt-[2px] text-[14px] tabular-nums text-white/55">{m.time}</span>
+      <div className="min-w-0 flex-1">
+        {m.url ? (
+          <a href={m.url} target="_blank" rel="noreferrer" className="hover:underline">
+            {title}
+          </a>
+        ) : (
+          title
+        )}
+      </div>
+      <span className="shrink-0 pt-[2px] text-[12px] text-white/45">
+        {[client?.name, `${m.durationMin} мин`].filter(Boolean).join(" · ")}
+      </span>
+    </div>
   );
 }

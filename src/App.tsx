@@ -29,6 +29,11 @@ const TodayWidget = lazy(() => import("@/pages/TodayWidget"));
 const V2Layout = lazy(() => import("@/v2/V2Layout").then((m) => ({ default: m.V2Layout })));
 const V2Today = lazy(() => import("@/v2/TodayScreen"));
 const V2Box = lazy(() => import("@/v2/BoxScreen"));
+const V2Tasks = lazy(() => import("@/v2/TasksScreen"));
+const V2Notes = lazy(() => import("@/v2/NotesScreen"));
+const V2Knowledge = lazy(() => import("@/v2/KnowledgeScreen"));
+const V2Students = lazy(() => import("@/v2/StudentsScreen"));
+const V2Archive = lazy(() => import("@/v2/ArchiveScreen"));
 
 function PageFallback() {
   return <div className="min-h-screen" style={{ background: "#060607" }} />;
@@ -43,6 +48,11 @@ export default function App() {
           <Route index element={<V2Today />} />
           <Route path="inbox" element={<V2Box inbox />} />
           <Route path="box/:id" element={<V2Box />} />
+          <Route path="tasks" element={<V2Tasks />} />
+          <Route path="notes" element={<V2Notes />} />
+          <Route path="knowledge" element={<V2Knowledge />} />
+          <Route path="students" element={<V2Students />} />
+          <Route path="archive" element={<V2Archive />} />
         </Route>
         <Route element={<GlobalLayout />}>
           {/* Focus mode is full-screen (no sidebar, no dock) but keeps the global engines, so
