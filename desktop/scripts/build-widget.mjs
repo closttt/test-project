@@ -19,7 +19,14 @@ const appex = path.join(out, "TodayWidget.appex/Contents");
 fs.mkdirSync(path.join(appex, "MacOS"), { recursive: true });
 
 const swiftc = (args) => execFileSync("xcrun", ["swiftc", "-target", target, "-O", ...args], { stdio: "inherit" });
-swiftc(["-parse-as-library", "-application-extension", path.join(native, "TodayWidget.swift"), "-o", path.join(appex, "MacOS/TodayWidget")]);
+// Точка входа расширения — _NSExtensionMain (её ставит и Xcode): она настраивает ExtensionFoundation
+// и потом зовёт @main виджета. С обычным main расширение падает на старте (brk в
+// _EXRunningExtension._shared), и macOS не показывает виджет в галерее.
+swiftc([
+  "-parse-as-library", "-application-extension",
+  "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain",
+  path.join(native, "TodayWidget.swift"), "-o", path.join(appex, "MacOS/TodayWidget"),
+]);
 swiftc([path.join(native, "WidgetReload.swift"), "-o", path.join(out, "widget-reload")]);
 
 fs.writeFileSync(
