@@ -17,11 +17,12 @@ import { useData } from "@/store/DataProvider";
 import type { Task } from "@/types";
 
 import { dayLabel } from "./model";
+import { TaskMenu } from "./TaskMenu";
 
 /**
  * One task: checkbox, title (click to rename), muted description, and on the right only what
  * matters — subtasks count, date when it's not obvious, the box it lives in (on «Сегодня»),
- * priority. Everything else hides behind «…». Subtasks unfold under the title.
+ * priority. Everything else hides behind «…» and the right-click menu (project, date). Subtasks unfold under the title.
  */
 export function TaskItem({ task, showBox = false, showDate = true }: { task: Task; showBox?: boolean; showDate?: boolean }) {
   const { projects, toggleTask, updateTask, deleteTask, toggleSubtask, addSubtask } = useData();
@@ -59,12 +60,25 @@ export function TaskItem({ task, showBox = false, showDate = true }: { task: Tas
     setSubDraft("");
   };
 
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const openSubtask = () => {
+    setOpen(true);
+    setTimeout(() => subRef.current?.focus());
+  };
+
   const overdue = !task.done && !!task.dueDate && task.dueDate < today;
   const dateText = task.dueDate && showDate ? dayLabel(task.dueDate, today) : null;
 
   return (
     <div className="group/task">
-      <div className="flex items-start gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-white/[0.03]">
+      <div
+        className={cn("flex items-start gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-white/[0.03]", menu && "bg-white/[0.04]")}
+        onContextMenu={(e) => {
+          if ((e.target as HTMLElement).closest("input, textarea")) return;
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+      >
         <div className="pt-[3px]">
           <AnimatedCheckbox checked={task.done} onChange={() => toggleTask(task.id)} priority={task.priority} label={task.title} />
         </div>
@@ -124,12 +138,7 @@ export function TaskItem({ task, showBox = false, showDate = true }: { task: Tas
               <DropdownMenuItem onClick={() => updateTask(task.id, { dueDate: today })}>На сегодня</DropdownMenuItem>
               <DropdownMenuItem onClick={() => updateTask(task.id, { dueDate: addDays(today, 1) })}>На завтра</DropdownMenuItem>
               <DropdownMenuItem onClick={() => updateTask(task.id, { dueDate: undefined, startDate: undefined })}>Без срока</DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  setOpen(true);
-                  setTimeout(() => subRef.current?.focus());
-                }}
-              >
+              <DropdownMenuItem onClick={openSubtask}>
                 Добавить подзадачу
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -140,6 +149,8 @@ export function TaskItem({ task, showBox = false, showDate = true }: { task: Tas
           </DropdownMenu>
         </div>
       </div>
+
+      {menu && <TaskMenu x={menu.x} y={menu.y} task={task} onAddSubtask={openSubtask} onClose={() => setMenu(null)} />}
 
       {open && (
         <div className="mb-1 ml-[1.15rem] border-l border-white/[0.07] pl-5">
