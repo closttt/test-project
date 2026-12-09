@@ -37,6 +37,7 @@ export function TaskMenu({
   task,
   onAddSubtask,
   onClose,
+  initialView = "main",
 }: {
   x: number;
   y: number;
@@ -44,11 +45,13 @@ export function TaskMenu({
   /** Not on the week board: its cards have no subtask list to open. */
   onAddSubtask?: () => void;
   onClose: () => void;
+  /** Open straight on a sub-list — the folder button on a task goes right to «Проект». */
+  initialView?: "main" | "project" | "date" | "priority";
 }) {
   const { projects, clients, updateTask, deleteTask, restoreTask } = useData();
   const { toast } = useToast();
   const today = localDayStr();
-  const [view, setView] = useState<"main" | "project" | "date" | "priority">("main");
+  const [view, setView] = useState<"main" | "project" | "date" | "priority">(initialView);
   const [query, setQuery] = useState("");
 
   const ref = useRef<HTMLDivElement>(null);

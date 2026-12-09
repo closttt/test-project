@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -392,8 +392,13 @@ function BacklogGroup({ gkey, label, dot, items, patch }: { gkey: string; label:
 
 function Card({ task, dragId }: { task: Task; dragId: string }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: dragId, data: { task } });
-  // Right-click: project, date, priority, delete — the same menu as the task lists.
+  // Click or right-click: project, date, priority, delete — the same menu as the task lists.
+  // A drag ends with a click on the card too; that one must not open the menu.
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const dragged = useRef(false);
+  useEffect(() => {
+    if (isDragging) dragged.current = true;
+  }, [isDragging]);
   return (
     <>
       <div
@@ -402,6 +407,13 @@ function Card({ task, dragId }: { task: Task; dragId: string }) {
         {...attributes}
         onContextMenu={(e) => {
           e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+        onClick={(e) => {
+          if (dragged.current) {
+            dragged.current = false;
+            return;
+          }
           setMenu({ x: e.clientX, y: e.clientY });
         }}
         className={cn("touch-none rounded-xl", isDragging && "opacity-30", menu && "ring-1 ring-white/15")}
@@ -425,7 +437,7 @@ function CardBody({ task, lifted }: { task: Task; lifted?: boolean }) {
         lifted ? "w-[10rem] bg-[#26262a]" : "bg-white/[0.045] hover:bg-white/[0.07]"
       )}
     >
-      <div className="pt-[2px]" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="pt-[2px]" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
         <AnimatedCheckbox checked={task.done} onChange={() => toggleTask(task.id)} size="sm" label={task.title} />
       </div>
       <div className="min-w-0 flex-1">

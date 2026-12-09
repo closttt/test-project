@@ -1,17 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronDown, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronDown, Folder, MoreHorizontal, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { PriorityPicker } from "@/components/PriorityPicker";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { addDays, localDayStr } from "@/lib/format";
+import { localDayStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useData } from "@/store/DataProvider";
 import type { Task } from "@/types";
@@ -22,10 +15,11 @@ import { TaskMenu } from "./TaskMenu";
 /**
  * One task: checkbox, title (click to rename), muted description, and on the right only what
  * matters — subtasks count, date when it's not obvious, the box it lives in (on «Сегодня»),
- * priority. Everything else hides behind «…» and the right-click menu (project, date). Subtasks unfold under the title.
+ * priority. The folder button opens the project list; «…» and the right-click open the full menu
+ * (project, date, priority, subtask, delete). Subtasks unfold under the title.
  */
 export function TaskItem({ task, showBox = false, showDate = true }: { task: Task; showBox?: boolean; showDate?: boolean }) {
-  const { projects, toggleTask, updateTask, deleteTask, toggleSubtask, addSubtask } = useData();
+  const { projects, toggleTask, updateTask, toggleSubtask, addSubtask } = useData();
   const today = localDayStr();
   const project = task.projectId ? projects.find((p) => p.id === task.projectId) : undefined;
 
@@ -60,7 +54,12 @@ export function TaskItem({ task, showBox = false, showDate = true }: { task: Tas
     setSubDraft("");
   };
 
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; view?: "project" } | null>(null);
+  /** Open the menu under a button (folder / «…»), right-aligned to it. */
+  const menuAt = (el: HTMLElement, view?: "project") => {
+    const r = el.getBoundingClientRect();
+    setMenu({ x: r.right - 240, y: r.bottom + 4, view });
+  };
   const openSubtask = () => {
     setOpen(true);
     setTimeout(() => subRef.current?.focus());
@@ -124,33 +123,33 @@ export function TaskItem({ task, showBox = false, showDate = true }: { task: Tas
           )}
           {dateText && <span className={cn(overdue && "text-risk")}>{dateText}</span>}
           <PriorityPicker p={task.priority} onChange={(priority) => updateTask(task.id, { priority })} emptyLabel="—" />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="Ещё"
-                className="rounded p-0.5 text-white/30 opacity-0 transition-opacity hover:text-white/80 focus:opacity-100 group-hover/task:opacity-100"
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => updateTask(task.id, { dueDate: today })}>На сегодня</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => updateTask(task.id, { dueDate: addDays(today, 1) })}>На завтра</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => updateTask(task.id, { dueDate: undefined, startDate: undefined })}>Без срока</DropdownMenuItem>
-              <DropdownMenuItem onClick={openSubtask}>
-                Добавить подзадачу
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-risk focus:text-risk" onClick={() => deleteTask(task.id)}>
-                Удалить
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <button
+            type="button"
+            aria-label="Проект"
+            title="Проект"
+            onClick={(e) => menuAt(e.currentTarget, "project")}
+            className={cn(
+              "rounded p-0.5 text-white/30 opacity-0 transition-opacity hover:text-white/80 focus:opacity-100 group-hover/task:opacity-100",
+              menu?.view && "opacity-100"
+            )}
+          >
+            <Folder className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Ещё"
+            onClick={(e) => menuAt(e.currentTarget)}
+            className={cn(
+              "rounded p-0.5 text-white/30 opacity-0 transition-opacity hover:text-white/80 focus:opacity-100 group-hover/task:opacity-100",
+              menu && !menu.view && "opacity-100"
+            )}
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </button>
         </div>
       </div>
 
-      {menu && <TaskMenu x={menu.x} y={menu.y} task={task} onAddSubtask={openSubtask} onClose={() => setMenu(null)} />}
+      {menu && <TaskMenu x={menu.x} y={menu.y} task={task} initialView={menu.view} onAddSubtask={openSubtask} onClose={() => setMenu(null)} />}
 
       {open && (
         <div className="mb-1 ml-[1.15rem] border-l border-white/[0.07] pl-5">
