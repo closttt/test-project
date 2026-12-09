@@ -38,12 +38,14 @@ import { boxTasks, groupBoxes } from "./model";
  *    Задачи (today / week board), Входящие, Заметки, База знаний, Ученики;
  *  - КЛИЕНТЫ as groups holding their project boxes, ПРОЕКТЫ without a client — «+» creates;
  *    right-click a box, a client or a heading → SidebarMenu (new / rename / move / finish / delete);
+ *    drag a box onto a client (or onto «Проекты») to move it there;
  *  - Архив, Настройки, the classic interface.
  * Runs the headless engines the classic layout runs (reminders, calendar / meeting sync) —
  * but not the XP one: gamification is gone here.
  */
 export function V2Layout() {
-  const { tasks, clients, projects, addClient, addProject, settings } = useData();
+  const { tasks, clients, projects, addClient, addProject, updateProject, settings } = useData();
+  const { toast } = useToast();
 
   const BRAND = useMemo(() => accentVars(ACCENT), []);
 
@@ -124,6 +126,59 @@ export function V2Layout() {
   const emptyGroups = clients.filter((c) => freshClients.includes(c.id) && !groups.some((g) => g.client.id === c.id));
 
   const [menu, setMenu] = useState<{ x: number; y: number; target: MenuTarget } | null>(null);
+
+  // Drag a box onto a client (or onto «Проекты» — no client). Native drag and drop: the box row is
+  // a link, so the browser's own drag showed its URL — the row itself is the drag image instead.
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const LOOSE = "__loose";
+  const dragBox = (id: string) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent<HTMLElement>) => {
+      e.dataTransfer.clearData();
+      e.dataTransfer.setData("application/x-crm-box", id);
+      e.dataTransfer.effectAllowed = "move";
+      const r = e.currentTarget.getBoundingClientRect();
+      e.dataTransfer.setDragImage(e.currentTarget, e.clientX - r.left, e.clientY - r.top);
+      setDragging(id);
+    },
+    onDragEnd: () => {
+      setDragging(null);
+      setDropOn(null);
+    },
+  });
+  const dropZone = (clientId: string | undefined) => {
+    const key = clientId ?? LOOSE;
+    const box = dragging ? projects.find((p) => p.id === dragging) : undefined;
+    const accepts = !!box && (box.clientId ?? undefined) !== clientId && !(clientId === undefined && box.clientId && !clients.some((c) => c.id === box.clientId));
+    return {
+      highlight: accepts && dropOn === key,
+      props: {
+        onDragOver: (e: React.DragEvent<HTMLElement>) => {
+          if (!accepts) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          if (dropOn !== key) setDropOn(key);
+        },
+        onDragLeave: (e: React.DragEvent<HTMLElement>) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn((k) => (k === key ? null : k));
+        },
+        onDrop: (e: React.DragEvent<HTMLElement>) => {
+          e.preventDefault();
+          setDropOn(null);
+          setDragging(null);
+          if (!box || !accepts) return;
+          const before = box.clientId;
+          updateProject(box.id, { clientId });
+          const to = clientId ? clients.find((c) => c.id === clientId)?.name : undefined;
+          toast(to ? `«${box.name}» → ${to}` : `«${box.name}» теперь без клиента`, {
+            actionLabel: "Вернуть",
+            onAction: () => updateProject(box.id, { clientId: before }),
+          });
+        },
+      },
+    };
+  };
   const [creating, setCreating] = useState<Creating>(null);
   const openMenu = (target: MenuTarget) => (e: React.MouseEvent) => {
     // A text field keeps the system menu (paste, spelling).
@@ -163,6 +218,8 @@ export function V2Layout() {
       count={openIn(p.id)}
       nested={nested}
       onContextMenu={openMenu({ kind: "project", id: p.id })}
+      dragProps={dragBox(p.id)}
+      dimmed={dragging === p.id}
     />
   );
 
@@ -213,6 +270,7 @@ export function V2Layout() {
                 <Group
                   key={g.client.id}
                   name={g.client.name}
+                  drop={dropZone(g.client.id)}
                   onAdd={() => setCreating({ kind: "project", clientId: g.client.id })}
                   onContextMenu={openMenu({ kind: "client", id: g.client.id })}
                   creating={creating?.kind === "project" && creating.clientId === g.client.id}
@@ -227,6 +285,7 @@ export function V2Layout() {
                 <Group
                   key={c.id}
                   name={c.name}
+                  drop={dropZone(c.id)}
                   onAdd={() => setCreating({ kind: "project", clientId: c.id })}
                   onContextMenu={openMenu({ kind: "client", id: c.id })}
                   creating={creating?.kind === "project" && creating.clientId === c.id}
@@ -238,7 +297,10 @@ export function V2Layout() {
               ))}
             </div>
           </div>
-          <div>
+          <div
+            {...dropZone(undefined).props}
+            className={cn("rounded-lg transition-colors", dropZone(undefined).highlight && "bg-white/[0.06] ring-1 ring-white/20")}
+          >
             <Heading onAdd={() => setCreating({ kind: "project" })} addLabel="Новый проект" onContextMenu={openMenu({ kind: "heading", of: "projects" })}>
               Проекты
             </Heading>
@@ -246,6 +308,9 @@ export function V2Layout() {
               <InlineCreate placeholder="Название проекта" onDone={(name) => (name && createProject(name), setCreating(null))} />
             )}
             <div className="space-y-0.5">{loose.map((p) => boxItem(p))}</div>
+            {dragging && loose.length === 0 && projects.find((p) => p.id === dragging)?.clientId && (
+              <div className="mx-1 rounded-lg border border-dashed border-white/15 px-3 py-2 text-[12px] text-white/40">Сюда — без клиента</div>
+            )}
           </div>
           {q && archivedHits.length > 0 && (
             <div>
@@ -319,6 +384,8 @@ function Item({
   end,
   nested,
   onContextMenu,
+  dragProps,
+  dimmed,
 }: {
   to: string;
   icon: ReactNode;
@@ -327,16 +394,21 @@ function Item({
   end?: boolean;
   nested?: boolean;
   onContextMenu?: (e: React.MouseEvent) => void;
+  dragProps?: Pick<React.HTMLAttributes<HTMLElement>, "onDragStart" | "onDragEnd"> & { draggable: boolean };
+  /** The row being dragged — faded where it was. */
+  dimmed?: boolean;
 }) {
   return (
     <NavLink
       to={to}
       end={end}
       onContextMenu={onContextMenu}
+      {...dragProps}
       className={({ isActive }) =>
         cn(
           "flex items-center gap-3 rounded-lg px-3 py-[7px] text-[14px] transition-colors",
           nested && "pl-9",
+          dimmed && "opacity-40",
           isActive ? "bg-white/[0.08] text-white" : "text-white/65 hover:bg-white/[0.04] hover:text-white/90"
         )
       }
@@ -354,9 +426,12 @@ function Group({
   onAdd,
   onContextMenu,
   creating,
+  drop,
   children,
 }: {
   name: string;
+  /** Drop target for a dragged box (see dropZone in V2Layout). */
+  drop?: { highlight: boolean; props: Pick<React.HTMLAttributes<HTMLElement>, "onDragOver" | "onDragLeave" | "onDrop"> };
   onAdd: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   /** A new project is being typed into this client — unfold it so the field is visible. */
@@ -368,7 +443,7 @@ function Group({
     if (creating) setOpen(true);
   }, [creating]);
   return (
-    <div>
+    <div {...drop?.props} className={cn("rounded-lg transition-colors", drop?.highlight && "bg-white/[0.06] ring-1 ring-white/20")}>
       <div className="group/g flex items-center rounded-lg pr-3 hover:bg-white/[0.04]" onContextMenu={onContextMenu}>
         <button
           type="button"
