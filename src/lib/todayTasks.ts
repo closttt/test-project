@@ -1,5 +1,4 @@
 import { localDayStr } from "@/lib/format";
-import { isSnoozed } from "@/lib/taskGrouping";
 import { PRIORITY_RANK } from "@/lib/taskOrder";
 import { hasRange } from "@/lib/weekBoard";
 import type { Priority, Task } from "@/types";
@@ -15,7 +14,8 @@ export function todayTasks(tasks: Task[], today = localDayStr()): Task[] {
     (t) =>
       !t.done &&
       !t.archivedAt &&
-      !isSnoozed(t) &&
+      // Snoozed relative to the same `today`, not the wall clock (isSnoozed reads the clock).
+      !(t.snoozedUntil && t.snoozedUntil > today) &&
       !!t.dueDate &&
       (t.dueDate <= today || (hasRange(t) && t.startDate! <= today))
   );
