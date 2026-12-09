@@ -166,6 +166,12 @@ function showMain(url) {
   if (url && isAppUrl(url) && new URL(url).pathname === "/") url = APP_URL;
   if (!mainWindow) mainWindow = createMain({ show: false });
   if (url && isAppUrl(url) && mainWindow.webContents.getURL() !== url) mainWindow.loadURL(url);
+  // Opening the app (dock, widget, second launch) always lands in the new interface: a window
+  // that got to the classic UI («/») on its own — offline boot on a stale cached build — goes back.
+  else if (!url) {
+    const current = mainWindow.webContents.getURL();
+    if (isAppUrl(current) && !new URL(current).pathname.startsWith(new URL(APP_URL).pathname)) mainWindow.loadURL(APP_URL);
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();

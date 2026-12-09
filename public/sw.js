@@ -3,7 +3,10 @@
 // same-origin assets with runtime caching. Data lives in localStorage, so the
 // SW only needs to make the app shell available offline.
 
-const CACHE = "workdesk-v1";
+// v2 (09.12.2026): the v1 shell never refreshed (see below) and still held a build from before
+// /v2 — offline at boot the desktop app fell back to it and landed in the classic UI. The new name
+// makes «activate» drop that cache.
+const CACHE = "workdesk-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/index.html", "/icon.svg"])));
@@ -29,7 +32,12 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          caches.open(CACHE).then((c) => c.put("/index.html", res.clone()));
+          // Clone now, before the page reads the body: cloning inside the async callback threw
+          // «body already used», so the cached shell was never updated after install.
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put("/index.html", copy));
+          }
           return res;
         })
         .catch(() => caches.match("/index.html").then((r) => r || caches.match("/")))
