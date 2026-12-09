@@ -5,9 +5,12 @@ import { addDays, localDayStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useData } from "@/store/DataProvider";
 import { useToast } from "@/store/ToastProvider";
-import type { Task } from "@/types";
+import { PRIORITY_META, type Priority, type Task } from "@/types";
 
 import { dayLabel, groupBoxes } from "./model";
+
+/** Same order as the priority picker: Выс → Ср → Низ → без. */
+const PRIORITIES: Priority[] = [1, 2, 3, 0];
 
 const WEEKDAYS_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
@@ -25,8 +28,8 @@ function nextMonday(today: string): string {
 }
 
 /**
- * Right-click on a task: put it into a project (or back to «Входящие»), give it a date, add a
- * subtask, delete. Moving and deleting can be undone from the toast.
+ * Right-click on a task: put it into a project (or back to «Входящие»), give it a date or a
+ * priority, add a subtask, delete. Moving and deleting can be undone from the toast.
  */
 export function TaskMenu({
   x,
@@ -44,7 +47,7 @@ export function TaskMenu({
   const { projects, clients, updateTask, deleteTask, restoreTask } = useData();
   const { toast } = useToast();
   const today = localDayStr();
-  const [view, setView] = useState<"main" | "project" | "date">("main");
+  const [view, setView] = useState<"main" | "project" | "date" | "priority">("main");
   const [query, setQuery] = useState("");
 
   const ref = useRef<HTMLDivElement>(null);
@@ -154,6 +157,22 @@ export function TaskMenu({
         </div>
       </>
     );
+  } else if (view === "priority") {
+    body = PRIORITIES.map((p) => (
+      <button
+        key={p}
+        type="button"
+        className={item}
+        onClick={() => {
+          onClose();
+          if (p !== task.priority) updateTask(task.id, { priority: p });
+        }}
+      >
+        <span className="mr-2.5 h-2 w-2 shrink-0 rounded-full" style={{ background: PRIORITY_META[p].dot }} />
+        <span>{PRIORITY_META[p].label}</span>
+        {tick(p === task.priority)}
+      </button>
+    ));
   } else if (view === "date") {
     const choices: [string, string][] = [
       ["Сегодня", today],
@@ -205,6 +224,14 @@ export function TaskMenu({
         <button type="button" className={item} onClick={() => setView("date")}>
           <span>Дата</span>
           <span className="ml-auto pl-3 text-[12px] text-white/35">{task.dueDate ? dayLabel(task.dueDate, today) : "нет"}</span>
+          <ChevronRight className="ml-1 h-3.5 w-3.5 shrink-0 text-white/35" />
+        </button>
+        <button type="button" className={item} onClick={() => setView("priority")}>
+          <span>Приоритет</span>
+          <span className="ml-auto flex items-center gap-1.5 pl-3 text-[12px] text-white/35">
+            <span className="h-2 w-2 rounded-full" style={{ background: PRIORITY_META[task.priority].dot }} />
+            {PRIORITY_META[task.priority].label}
+          </span>
           <ChevronRight className="ml-1 h-3.5 w-3.5 shrink-0 text-white/35" />
         </button>
         {sep}
