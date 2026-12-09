@@ -41,7 +41,8 @@ export function TaskMenu({
   x: number;
   y: number;
   task: Task;
-  onAddSubtask: () => void;
+  /** Not on the week board: its cards have no subtask list to open. */
+  onAddSubtask?: () => void;
   onClose: () => void;
 }) {
   const { projects, clients, updateTask, deleteTask, restoreTask } = useData();
@@ -234,17 +235,21 @@ export function TaskMenu({
           </span>
           <ChevronRight className="ml-1 h-3.5 w-3.5 shrink-0 text-white/35" />
         </button>
-        {sep}
-        <button
-          type="button"
-          className={item}
-          onClick={() => {
-            onClose();
-            onAddSubtask();
-          }}
-        >
-          Добавить подзадачу
-        </button>
+        {onAddSubtask && (
+          <>
+            {sep}
+            <button
+              type="button"
+              className={item}
+              onClick={() => {
+                onClose();
+                onAddSubtask();
+              }}
+            >
+              Добавить подзадачу
+            </button>
+          </>
+        )}
         {sep}
         <button
           type="button"

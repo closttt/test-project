@@ -26,6 +26,7 @@ import { byPriority, liveProjects, plural } from "./model";
 import { Progress, Section } from "./Section";
 import { Screen } from "./Screen";
 import { TaskItem } from "./TaskItem";
+import { TaskMenu } from "./TaskMenu";
 
 type Mode = "today" | "week";
 const MODE_KEY = "crm-v2-tasks-mode";
@@ -391,10 +392,24 @@ function BacklogGroup({ gkey, label, dot, items, patch }: { gkey: string; label:
 
 function Card({ task, dragId }: { task: Task; dragId: string }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: dragId, data: { task } });
+  // Right-click: project, date, priority, delete — the same menu as the task lists.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
-    <div ref={setNodeRef} {...listeners} {...attributes} className={cn("touch-none", isDragging && "opacity-30")}>
-      <CardBody task={task} />
-    </div>
+    <>
+      <div
+        ref={setNodeRef}
+        {...listeners}
+        {...attributes}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+        className={cn("touch-none rounded-xl", isDragging && "opacity-30", menu && "ring-1 ring-white/15")}
+      >
+        <CardBody task={task} />
+      </div>
+      {menu && <TaskMenu x={menu.x} y={menu.y} task={task} onClose={() => setMenu(null)} />}
+    </>
   );
 }
 
