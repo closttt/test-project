@@ -672,8 +672,15 @@ if (!app.requestSingleInstanceLock()) {
 
     // Скрытое окно не узнаёт о правках с телефона (CRM подтягивает облако при фокусе) —
     // раз в 15 минут перезагружаем его, чтобы виджет не отставал.
+    // Окно, однажды ушедшее в прежний интерфейс («/»), оставалось в нём навсегда: перезагрузка
+    // держала адрес. Скрытое окно вне новой версии возвращаем на стартовый экран (владелец, 09.12.2026).
+    const startPath = new URL(APP_URL).pathname;
     setInterval(() => {
-      if (mainWindow && !mainWindow.isVisible() && isAppUrl(mainWindow.webContents.getURL())) mainWindow.webContents.reload();
+      if (!mainWindow || mainWindow.isVisible()) return;
+      const current = mainWindow.webContents.getURL();
+      if (!isAppUrl(current)) return;
+      if (new URL(current).pathname.startsWith(startPath)) mainWindow.webContents.reload();
+      else mainWindow.loadURL(APP_URL);
     }, 15 * 60 * 1000);
   });
 
