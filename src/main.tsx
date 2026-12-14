@@ -11,6 +11,7 @@ import { ToastProvider } from "@/store/ToastProvider";
 import { PomodoroProvider } from "@/store/PomodoroProvider";
 import { PomodoroBar } from "@/components/PomodoroBar";
 import { DesktopBridge } from "@/components/DesktopBridge";
+import { reloadForNewBuild } from "@/lib/staleBuild";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import "./index.css";
@@ -20,6 +21,12 @@ import "./index.css";
 const Agentation = import.meta.env.DEV
   ? lazy(() => import("agentation").then((m) => ({ default: m.Agentation })))
   : null;
+
+// A chunk of the previous deploy is gone (404) — reload onto the new build instead of crashing.
+// If a reload was just tried, let the error through to ErrorBoundary.
+window.addEventListener("vite:preloadError", (event) => {
+  if (reloadForNewBuild()) event.preventDefault();
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

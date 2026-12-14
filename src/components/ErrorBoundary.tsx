@@ -2,9 +2,12 @@ import { Component, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { canReloadForNewBuild, isStaleChunkError, reloadForNewBuild } from "@/lib/staleBuild";
 
 interface State {
   error: Error | null;
+  /** The crash is an old build's missing chunk — reloading onto the new one, no error screen. */
+  reloading?: boolean;
 }
 
 /** Catches render crashes and shows a recoverable screen instead of a blank page. */
@@ -12,15 +15,19 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   state: State = { error: null };
 
   static getDerivedStateFromError(error: Error): State {
-    return { error };
+    return { error, reloading: isStaleChunkError(error) && canReloadForNewBuild() };
   }
 
   componentDidCatch(error: Error) {
+    if (this.state.reloading && reloadForNewBuild()) return;
     // eslint-disable-next-line no-console
     console.error("App crashed:", error);
   }
 
   render() {
+    if (this.state.error && this.state.reloading) {
+      return <div className="min-h-screen" style={{ background: "#060607" }} />;
+    }
     if (this.state.error) {
       return (
         <div className="flex min-h-screen items-center justify-center bg-background p-6">
