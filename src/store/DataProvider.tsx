@@ -41,6 +41,7 @@ import {
 import { seedData } from "@/lib/seed";
 import { uid } from "@/lib/id";
 import { addRoutine, deleteRoutine, spawnRoutineTasks, updateRoutine } from "@/lib/routines";
+import { syncMeetingTasks } from "@/lib/meetingTasks";
 import { daysSince, todayStr, localDayStr } from "@/lib/format";
 import { xpForTaskCompletion } from "@/lib/gamification";
 import { playPop } from "@/lib/sound";
@@ -404,6 +405,12 @@ export function DataProvider({
     setData((d) => spawnRoutineTasks(d, day, uid));
   }, [sandbox, syncSettled, day, data.routines]);
 
+  // Meetings → tasks (lib/meetingTasks.ts): each meeting from today on is also a task to tick.
+  useEffect(() => {
+    if (sandbox || !syncSettled) return;
+    setData((d) => syncMeetingTasks(d, day));
+  }, [sandbox, syncSettled, day, data.meetings]);
+
   /**
    * Coming back to a tab pulls in whatever the other device did while it sat idle. This is what
    * keeps the guard above from firing in normal use: the stale tab refreshes itself the moment you
@@ -742,10 +749,17 @@ export function DataProvider({
                   bestStreak: Math.max(d.gamification.bestStreak, streakOf(completionLog)),
                 }
               : d.gamification;
+          // A meeting's task ticks the meeting too (lib/meetingTasks.ts).
+          const meetings = target?.meetingId
+            ? d.meetings.map((m) =>
+                m.id === target.meetingId ? { ...m, done: completing, completedAt: completing ? new Date().toISOString() : undefined } : m
+              )
+            : d.meetings;
           return {
             ...d,
             completionLog,
             gamification,
+            meetings,
             tasks: d.tasks.map((t) => {
               if (t.id !== id) return t;
               // Completing a recurring task reschedules it to the next occurrence (Todoist-style).
@@ -977,12 +991,23 @@ export function DataProvider({
         // Soft "pop" on completion, same gesture as a task (fires within the click).
         const m0 = data.meetings.find((m) => m.id === id);
         if (m0 && !m0.done && data.settings.soundEnabled) playPop();
-        setData((d) => ({
-          ...d,
-          meetings: d.meetings.map((m) =>
-            m.id === id ? { ...m, done: !m.done, completedAt: !m.done ? new Date().toISOString() : undefined } : m
-          ),
-        }));
+        setData((d) => {
+          const m = d.meetings.find((x) => x.id === id);
+          if (!m) return d;
+          const done = !m.done;
+          const at = done ? new Date().toISOString() : undefined;
+          // …and the meeting's task with it, counted as a task done (lib/meetingTasks.ts).
+          const linked = d.tasks.find((t) => t.meetingId === id);
+          const today = todayStr();
+          const completionLog =
+            linked && done && !linked.done ? { ...d.completionLog, [today]: (d.completionLog[today] ?? 0) + 1 } : d.completionLog;
+          return {
+            ...d,
+            completionLog,
+            meetings: d.meetings.map((x) => (x.id === id ? { ...x, done, completedAt: at } : x)),
+            tasks: linked ? d.tasks.map((t) => (t.id === linked.id ? { ...t, done, completedAt: at } : t)) : d.tasks,
+          };
+        });
       },
 
       updateSettings: (patch) =>

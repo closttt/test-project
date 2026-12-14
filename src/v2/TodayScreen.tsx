@@ -16,6 +16,7 @@ import { Screen } from "./Screen";
 
 /**
  * Главный экран — the whole app is «focus» now: today's meetings and today's tasks, nothing else.
+ * A meeting is a task too (lib/meetingTasks.ts): it shows in «Задачи дня» with its time.
  * No day plan, no daily quota, no rhythm, no priority board, no XP. Overdue first, then the
  * day, then what's already closed (folded). One input below: a task written here is due today.
  */
@@ -24,11 +25,18 @@ export default function TodayScreen() {
   const today = localDayStr();
   const list = useMemo(() => todayTasks(tasks, today), [tasks, today]);
   const overdue = list.filter((t) => !t.done && !!t.dueDate && t.dueDate < today);
-  const current = list.filter((t) => !t.done && !overdue.includes(t));
+  // Meetings (they are tasks too — lib/meetingTasks.ts) lead the day, by time.
+  const current = list
+    .filter((t) => !t.done && !overdue.includes(t))
+    .sort((a, b) => (a.meetingId ? 0 : 1) - (b.meetingId ? 0 : 1) || (a.meetingId && b.meetingId ? (a.description ?? "").localeCompare(b.description ?? "") : 0));
   const closed = list.filter((t) => t.done);
   const dayMeetings = useMemo(
-    () => meetings.filter((m) => m.date === today).sort((a, b) => a.time.localeCompare(b.time)),
-    [meetings, today]
+    // Only meetings without a task of their own (one deleted by hand) — the rest show as tasks.
+    () =>
+      meetings
+        .filter((m) => m.date === today && !tasks.some((t) => t.meetingId === m.id))
+        .sort((a, b) => a.time.localeCompare(b.time)),
+    [meetings, tasks, today]
   );
 
   return (

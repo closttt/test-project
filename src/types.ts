@@ -220,6 +220,8 @@ export interface Task {
   blockedBy?: string[];
   /** The repeating task (Routine) this task was spawned from — lib/routines.ts. */
   routineId?: string;
+  /** The meeting this task stands for — lib/meetingTasks.ts. Ticking one ticks the other. */
+  meetingId?: string;
   order: number;
   createdAt: string;
 }
@@ -430,6 +432,9 @@ export interface AppData {
   /** `${routineId}@${YYYY-MM-DD}` for every day a routine already put its task on — so a task the
    * owner deleted by hand doesn't come back. Pruned to the last few weeks. */
   routineSpawned?: string[];
+  /** Meeting ids that already got their task (lib/meetingTasks.ts) — a task deleted by hand stays
+   * deleted. Pruned to meetings that still exist. */
+  meetingSpawned?: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

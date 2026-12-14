@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronDown, Folder, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronDown, Folder, MoreHorizontal, Plus, Video } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
@@ -104,8 +104,21 @@ export function TaskItem({ task, showBox = false, showDate = true }: { task: Tas
               {task.title}
             </button>
           )}
-          {task.description && !task.done && (
-            <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-white/45">{task.description}</p>
+          {task.meetingId ? (
+            // A meeting's task: time · length, and the call link when there is one.
+            <p className="mt-0.5 flex items-center gap-1.5 text-[13px] leading-5 text-white/45">
+              <Video className="h-3.5 w-3.5 shrink-0" />
+              {task.links[0] ? (
+                <a href={task.links[0]} target="_blank" rel="noreferrer" className="hover:text-white/80 hover:underline">
+                  {task.description}
+                </a>
+              ) : (
+                task.description
+              )}
+            </p>
+          ) : (
+            task.description &&
+            !task.done && <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-white/45">{task.description}</p>
           )}
         </div>
 

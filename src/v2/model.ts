@@ -17,7 +17,8 @@ export type BoxId = string | "inbox";
 export const isLive = (t: Task) => !t.archivedAt;
 
 export function boxTasks(tasks: Task[], box: BoxId): Task[] {
-  return tasks.filter((t) => isLive(t) && (box === "inbox" ? !t.projectId : t.projectId === box));
+  // A meeting's task isn't «unsorted»: it lives on its day, not in «Входящие».
+  return tasks.filter((t) => isLive(t) && (box === "inbox" ? !t.projectId && !t.meetingId : t.projectId === box));
 }
 
 export const byPriority = (a: Task, b: Task) =>
