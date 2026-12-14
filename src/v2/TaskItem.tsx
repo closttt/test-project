@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronDown, Folder, MoreHorizontal, Plus, Video } from "lucide-react";
+import { ChevronDown, Folder, MoreHorizontal, Plus, Sun, Video } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
@@ -18,7 +18,18 @@ import { TaskMenu } from "./TaskMenu";
  * priority. The folder button opens the project list; «…» and the right-click open the full menu
  * (project, date, priority, subtask, delete). Subtasks unfold under the title.
  */
-export function TaskItem({ task, showBox = false, showDate = true }: { task: Task; showBox?: boolean; showDate?: boolean }) {
+export function TaskItem({
+  task,
+  showBox = false,
+  showDate = true,
+  pullToday = false,
+}: {
+  task: Task;
+  showBox?: boolean;
+  showDate?: boolean;
+  /** Backlog on «Сегодня»: a sun button on hover puts the task on today. */
+  pullToday?: boolean;
+}) {
   const { projects, toggleTask, updateTask, toggleSubtask, addSubtask } = useData();
   const today = localDayStr();
   const project = task.projectId ? projects.find((p) => p.id === task.projectId) : undefined;
@@ -136,6 +147,17 @@ export function TaskItem({ task, showBox = false, showDate = true }: { task: Tas
           )}
           {dateText && <span className={cn(overdue && "text-risk")}>{dateText}</span>}
           <PriorityPicker p={task.priority} onChange={(priority) => updateTask(task.id, { priority })} emptyLabel="—" />
+          {pullToday && !task.done && (
+            <button
+              type="button"
+              aria-label="На сегодня"
+              title="На сегодня"
+              onClick={() => updateTask(task.id, { dueDate: today, startDate: undefined })}
+              className="rounded p-0.5 text-white/30 opacity-0 transition-opacity hover:text-white/80 focus:opacity-100 group-hover/task:opacity-100"
+            >
+              <Sun className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Проект"

@@ -1,15 +1,16 @@
-import { useMemo } from "react";
-import { AlertCircle, CheckCheck, Sun, Video } from "lucide-react";
+import { useMemo, useState } from "react";
+import { AlertCircle, CheckCheck, Layers, Sun, Video } from "lucide-react";
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { localDayStr } from "@/lib/format";
 import { todayTasks } from "@/lib/todayTasks";
 import { cn } from "@/lib/utils";
+import { isSnoozed } from "@/lib/taskGrouping";
 import { useData } from "@/store/DataProvider";
 import type { Meeting } from "@/types";
 
 import { Composer } from "./Composer";
-import { longDate, plural } from "./model";
+import { byPriority, longDate, plural } from "./model";
 import { Progress, Section } from "./Section";
 import { TaskItem } from "./TaskItem";
 import { Screen } from "./Screen";
@@ -20,6 +21,8 @@ import { Screen } from "./Screen";
  * No day plan, no daily quota, no rhythm, no priority board, no XP. Overdue first, then the
  * day, then what's already closed (folded). One input below: a task written here is due today.
  */
+const BACKLOG_CAP = 10;
+
 export default function TodayScreen() {
   const { tasks, meetings } = useData();
   const today = localDayStr();
@@ -38,6 +41,13 @@ export default function TodayScreen() {
         .sort((a, b) => a.time.localeCompare(b.time)),
     [meetings, tasks, today]
   );
+
+  // Under the day: tasks without a date, to pull into today (owner, 14.12.2026).
+  const backlog = useMemo(
+    () => tasks.filter((t) => !t.done && !t.archivedAt && !t.dueDate && !isSnoozed(t)).sort(byPriority),
+    [tasks]
+  );
+  const [allBacklog, setAllBacklog] = useState(false);
 
   return (
     <Screen title="Сегодня" subtitle={longDate()} composer={<Composer dueToday placeholder="Что сделать сегодня?" />}>
@@ -72,6 +82,19 @@ export default function TodayScreen() {
           {closed.map((t) => (
             <TaskItem key={t.id} task={t} showBox showDate={false} />
           ))}
+        </Section>
+      )}
+
+      {backlog.length > 0 && (
+        <Section icon={<Layers className="h-[18px] w-[18px]" />} title="Бэклог" extra={`без срока · ${backlog.length}`}>
+          {(allBacklog ? backlog : backlog.slice(0, BACKLOG_CAP)).map((t) => (
+            <TaskItem key={t.id} task={t} showBox pullToday />
+          ))}
+          {backlog.length > BACKLOG_CAP && (
+            <button type="button" onClick={() => setAllBacklog((v) => !v)} className="px-3 py-1.5 text-[13px] text-white/45 hover:text-white/85">
+              {allBacklog ? "Свернуть" : `Ещё ${backlog.length - BACKLOG_CAP}`}
+            </button>
+          )}
         </Section>
       )}
     </Screen>
