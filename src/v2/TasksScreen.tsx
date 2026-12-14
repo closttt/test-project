@@ -10,7 +10,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { AlertCircle, Box, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Plus, Sun } from "lucide-react";
+import { AlertCircle, Box, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Plus, Repeat, Sun } from "lucide-react";
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { localDayStr } from "@/lib/format";
@@ -26,6 +26,7 @@ import { byPriority, liveProjects, plural } from "./model";
 import { Progress, Section } from "./Section";
 import { Screen } from "./Screen";
 import { TaskItem } from "./TaskItem";
+import { Routines } from "./Routines";
 import { TaskMenu } from "./TaskMenu";
 
 type Mode = "today" | "week";
@@ -200,6 +201,8 @@ function WeekBoard({ days }: { days: WeekDay[] }) {
         </div>
         {/* Under the week, as in the classic board: tasks without a date. */}
         <Backlog items={backlog} />
+        {/* Routines: their tasks land in the day columns above (lib/routines.ts). */}
+        <Routines />
       </div>
       <DragOverlay dropAnimation={null}>{dragging && <CardBody task={dragging} lifted />}</DragOverlay>
     </DndContext>
@@ -442,9 +445,10 @@ function CardBody({ task, lifted }: { task: Task; lifted?: boolean }) {
       </div>
       <div className="min-w-0 flex-1">
         <div className={cn("text-[13px] leading-[1.4] [overflow-wrap:anywhere]", task.done ? "text-white/40 line-through" : "text-white/85")}>{task.title}</div>
-        {(project || task.priority > 0) && (
+        {(project || task.priority > 0 || task.routineId) && (
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-white/40">
             {task.priority > 0 && <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", PRIORITY_DOT[task.priority])} />}
+            {task.routineId && <Repeat className="h-3 w-3 shrink-0" aria-label="Повторяющаяся" />}
             {project && <span className="truncate">{project.name}</span>}
           </div>
         )}
